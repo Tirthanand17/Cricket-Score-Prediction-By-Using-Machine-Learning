@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 from argparse import ArgumentParser
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
 
+from cricket_predictor.features.context_store import build_t20_context_store
 from cricket_predictor.features.t20 import build_t20_first_innings_features
 from cricket_predictor.modeling.evaluate import interval_metrics, regression_metrics, stage_metrics
 from cricket_predictor.modeling.split import chronological_split
@@ -47,7 +48,10 @@ def main() -> None:
     parser.add_argument(
         "--final-test",
         action="store_true",
-        help="After model choices are frozen, retrain on train+validation and evaluate once on test.",
+        help=(
+            "After model choices are frozen, retrain on train+validation and evaluate "
+            "once on test."
+        ),
     )
     args = parser.parse_args()
 
@@ -67,13 +71,21 @@ def main() -> None:
     )
     split = chronological_split(features)
 
-    selection_bundle = train_t20_models(split.train)
+    selection_context = build_t20_context_store(
+        matches=matches,
+        innings=innings,
+        as_of_date=split.train_end_date,
+    )
+    selection_bundle = train_t20_models(
+        split.train,
+        context_store=selection_context,
+    )
     validation_predictions = predict_t20(selection_bundle, split.validation)
     validation_report = _evaluate(split.validation, validation_predictions)
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     report: dict[str, object] = {
-        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "generated_at_utc": datetime.now(UTC).isoformat(),
         "quality": {
             "matches": quality.match_count,
             "innings": quality.innings_count,
@@ -88,6 +100,7 @@ def main() -> None:
             "test_matches": int(split.test["match_id"].nunique()),
         },
         "selection_model_version": selection_bundle.version,
+        "selection_context_as_of": selection_context.as_of_date,
         "validation": validation_report,
         "final_test_exposed": bool(args.final_test),
     }
@@ -96,9 +109,18 @@ def main() -> None:
 
     if args.final_test:
         final_training = pd.concat([split.train, split.validation], ignore_index=True)
-        final_bundle = train_t20_models(final_training)
+        final_context = build_t20_context_store(
+            matches=matches,
+            innings=innings,
+            as_of_date=split.validation_end_date,
+        )
+        final_bundle = train_t20_models(
+            final_training,
+            context_store=final_context,
+        )
         test_predictions = predict_t20(final_bundle, split.test)
         report["final_model_version"] = final_bundle.version
+        report["final_context_as_of"] = final_context.as_of_date
         report["test"] = _evaluate(split.test, test_predictions)
         save_t20_bundle(final_bundle, args.output_dir / "final_model.joblib")
 

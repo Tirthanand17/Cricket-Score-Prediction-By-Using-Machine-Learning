@@ -1,5 +1,6 @@
 name: t20-snapshot-lock
 
+# Verification branch uses the durable release mirror referenced by the committed lock.
 on:
   workflow_dispatch:
   push:

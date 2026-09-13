@@ -11,7 +11,7 @@ from cricket_predictor.domain.schemas import (
     T20PredictionRequest,
 )
 from cricket_predictor.features.derived import add_t20_derived_features
-from cricket_predictor.features.t20 import T20_NUMERIC_FEATURES
+from cricket_predictor.features.player_history import PLAYER_NUMERIC_FEATURES
 from cricket_predictor.modeling.t20 import T20ModelBundle, predict_t20
 
 
@@ -55,11 +55,47 @@ def build_live_t20_feature_frame(
         )
     )
 
+    required_player_features = [
+        feature for feature in PLAYER_NUMERIC_FEATURES if feature in bundle.features
+    ]
+    if required_player_features:
+        player_context = bundle.player_context_store
+        if player_context is None:
+            raise RuntimeError(
+                "player-aware model bundle has no deployable player context store"
+            )
+
+        missing_identities: list[str] = []
+        if any(feature.startswith("batter_prior_") for feature in required_player_features):
+            if request.batter_id is None:
+                missing_identities.append("batter_id")
+        if any(
+            feature.startswith("non_striker_prior_") for feature in required_player_features
+        ):
+            if request.non_striker_id is None:
+                missing_identities.append("non_striker_id")
+        if any(feature.startswith("bowler_prior_") for feature in required_player_features):
+            if request.bowler_id is None:
+                missing_identities.append("bowler_id")
+        if missing_identities:
+            raise ValueError(
+                "player-aware model requires request identities: "
+                + ", ".join(missing_identities)
+            )
+
+        features.update(
+            player_context.features(
+                batter_id=request.batter_id,
+                non_striker_id=request.non_striker_id,
+                bowler_id=request.bowler_id,
+            )
+        )
+
     frame = add_t20_derived_features(pd.DataFrame([features]))
-    missing = [feature for feature in T20_NUMERIC_FEATURES if feature not in frame.columns]
+    missing = [feature for feature in bundle.features if feature not in frame.columns]
     if missing:
         raise RuntimeError(f"serving feature parity failure: missing {missing}")
-    return frame[T20_NUMERIC_FEATURES].copy()
+    return frame[bundle.features].copy()
 
 
 def predict_live_t20(

@@ -12,6 +12,7 @@ from cricket_predictor.features.player_history import (
     T20PlayerContextStore,
 )
 from cricket_predictor.features.t20 import (
+    T20_NUMERIC_FEATURES,
     T20_PLAYER_LIVE_FEATURES,
     T20_STATE_FEATURES,
 )
@@ -81,21 +82,26 @@ def _request(
     )
 
 
-def _bundle(*, features: list[str], include_player_context: bool = True) -> T20ModelBundle:
+def _bundle(
+    *,
+    features: list[str],
+    include_player_context: bool = True,
+    include_historical_context: bool = True,
+) -> T20ModelBundle:
     return T20ModelBundle(
         version="test-bundle",
         features=features,
         point_models={},
         ensemble_weights={},
         quantile_models={},
-        context_store=_historical_context(),
+        context_store=_historical_context() if include_historical_context else None,
         player_context_store=_player_context() if include_player_context else None,
     )
 
 
 def test_player_aware_serving_frame_matches_frozen_feature_contract() -> None:
     features = list(T20_PLAYER_LIVE_FEATURES)
-    bundle = _bundle(features=features)
+    bundle = _bundle(features=features, include_historical_context=False)
     request = _request()
 
     frame = build_live_t20_feature_frame(request, bundle)
@@ -114,21 +120,30 @@ def test_player_aware_serving_frame_matches_frozen_feature_contract() -> None:
 
 
 def test_player_aware_model_rejects_missing_request_identities() -> None:
-    bundle = _bundle(features=list(T20_PLAYER_LIVE_FEATURES))
+    bundle = _bundle(
+        features=list(T20_PLAYER_LIVE_FEATURES),
+        include_historical_context=False,
+    )
 
     with pytest.raises(PredictionInputError, match="batter_id, non_striker_id, bowler_id"):
         build_live_t20_feature_frame(_request(with_player_ids=False), bundle)
 
 
 def test_player_aware_model_rejects_missing_match_date() -> None:
-    bundle = _bundle(features=list(T20_PLAYER_LIVE_FEATURES))
+    bundle = _bundle(
+        features=list(T20_PLAYER_LIVE_FEATURES),
+        include_historical_context=False,
+    )
 
     with pytest.raises(PredictionInputError, match="match_date"):
         build_live_t20_feature_frame(_request(match_date=None), bundle)
 
 
 def test_player_aware_model_rejects_stale_or_future_context_date() -> None:
-    bundle = _bundle(features=list(T20_PLAYER_LIVE_FEATURES))
+    bundle = _bundle(
+        features=list(T20_PLAYER_LIVE_FEATURES),
+        include_historical_context=False,
+    )
 
     with pytest.raises(PredictionInputError, match="player context date mismatch"):
         build_live_t20_feature_frame(_request(match_date="2026-09-14"), bundle)
@@ -138,15 +153,20 @@ def test_player_aware_model_fails_closed_without_player_context_store() -> None:
     bundle = _bundle(
         features=list(T20_PLAYER_LIVE_FEATURES),
         include_player_context=False,
+        include_historical_context=False,
     )
 
     with pytest.raises(RuntimeError, match="no deployable player context store"):
         build_live_t20_feature_frame(_request(), bundle)
 
 
-def test_legacy_model_does_not_require_player_context_fields() -> None:
+def test_state_only_model_does_not_require_any_context_store() -> None:
     features = list(T20_STATE_FEATURES)
-    bundle = _bundle(features=features, include_player_context=False)
+    bundle = _bundle(
+        features=features,
+        include_player_context=False,
+        include_historical_context=False,
+    )
 
     frame = build_live_t20_feature_frame(
         _request(with_player_ids=False, match_date=None),
@@ -155,3 +175,17 @@ def test_legacy_model_does_not_require_player_context_fields() -> None:
 
     assert frame.columns.tolist() == features
     assert not set(PLAYER_NUMERIC_FEATURES).intersection(frame.columns)
+
+
+def test_historical_feature_model_fails_closed_without_historical_context() -> None:
+    bundle = _bundle(
+        features=list(T20_NUMERIC_FEATURES),
+        include_player_context=False,
+        include_historical_context=False,
+    )
+
+    with pytest.raises(RuntimeError, match="no historical context store"):
+        build_live_t20_feature_frame(
+            _request(with_player_ids=False, match_date=None),
+            bundle,
+        )

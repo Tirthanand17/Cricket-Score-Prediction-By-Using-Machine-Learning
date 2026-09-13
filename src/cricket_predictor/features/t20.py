@@ -66,7 +66,12 @@ def build_t20_first_innings_features(
         ~first_innings["super_over"].fillna(False)
         & ~first_innings["forfeited"].fillna(False)
     ]
-    first_innings = first_innings.merge(match_meta, on="match_id", how="inner", validate="many_to_one")
+    first_innings = first_innings.merge(
+        match_meta,
+        on="match_id",
+        how="inner",
+        validate="many_to_one",
+    )
     first_innings = first_innings[first_innings["scheduled_balls"].notna()]
 
     if require_known_full_length:
@@ -95,8 +100,14 @@ def build_t20_first_innings_features(
     frame = deliveries[
         (deliveries["innings_no"] == 1) & deliveries["is_legal"].astype(bool)
     ].copy()
-    frame = frame.merge(labels, on=["match_id", "batting_team", "bowling_team"], how="inner")
-    frame = frame.sort_values(["match_id", "legal_ball_no", "delivery_index"]).reset_index(drop=True)
+    frame = frame.merge(
+        labels,
+        on=["match_id", "batting_team", "bowling_team"],
+        how="inner",
+    )
+    frame = frame.sort_values(
+        ["match_id", "legal_ball_no", "delivery_index"]
+    ).reset_index(drop=True)
 
     frame["current_runs"] = frame["cumulative_runs"].astype(float)
     frame["current_wickets"] = frame["cumulative_wickets"].astype(float)

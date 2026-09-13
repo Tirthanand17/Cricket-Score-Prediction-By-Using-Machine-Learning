@@ -26,6 +26,7 @@ jobs:
       RAW_ROOT: data/raw/cricsheet
       PROCESSED_DIR: data/processed/t20-point-candidates
       REPORT_DIR: reports
+      SNAPSHOT_LOCK: config/cricsheet_t20_snapshot_lock.json
 
     steps:
       - name: Check out repository
@@ -45,14 +46,15 @@ jobs:
       - name: Validate research code
         run: |
           ruff check src tests scripts
-          pytest tests/unit/test_player_history.py tests/unit/test_t20_features.py
+          pytest tests/unit/test_cricsheet_download.py tests/unit/test_player_history.py tests/unit/test_t20_features.py
 
-      - name: Download official Cricsheet T20 snapshot
+      - name: Download locked Cricsheet T20 snapshot
         run: |
           python scripts/download_cricsheet.py \
             --dataset t20i \
             --output-root "$RAW_ROOT" \
             --snapshot-id "$SNAPSHOT_ID" \
+            --lock-file "$SNAPSHOT_LOCK" \
             --extract
 
       - name: Build normalized T20 dataset
@@ -79,12 +81,19 @@ jobs:
 
           summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
           report_path = Path("reports/t20_point_candidate_comparison.json")
+          manifest_path = Path(os.environ["RAW_ROOT"]) / "t20i" / os.environ["SNAPSHOT_ID"] / "source_manifest.json"
           lines = [
               "# T20 Point Candidate Research",
               "",
               "Archived historical tuning data only. Hidden test remains untouched.",
               "",
           ]
+          if manifest_path.exists():
+              manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+              lines.extend([
+                  f"- Dataset SHA-256: `{manifest['sha256']}`",
+                  f"- Dataset hash lock enforced: {manifest['sha256_locked']}",
+              ])
           if report_path.exists():
               report = json.loads(report_path.read_text(encoding="utf-8"))
               lines.extend([
@@ -99,11 +108,14 @@ jobs:
           summary.write_text("\n".join(lines), encoding="utf-8")
           PY
 
-      - name: Upload candidate report
+      - name: Upload candidate provenance
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: t20-point-candidates-${{ github.run_id }}
           retention-days: 14
           if-no-files-found: warn
-          path: reports/t20_point_candidate_comparison.json
+          path: |
+            reports/t20_point_candidate_comparison.json
+            data/raw/cricsheet/t20i/${{ env.SNAPSHOT_ID }}/source_manifest.json
+            config/cricsheet_t20_snapshot_lock.json

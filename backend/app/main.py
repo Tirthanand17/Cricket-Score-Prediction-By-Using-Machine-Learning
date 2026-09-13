@@ -10,6 +10,8 @@ from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 
 from cricket_predictor.domain.schemas import InningsTotalPrediction, T20PredictionRequest
+from cricket_predictor.features.player_context_io import load_t20_player_context_store
+from cricket_predictor.features.player_history import PLAYER_NUMERIC_FEATURES
 from cricket_predictor.modeling.t20 import T20ModelBundle, load_t20_bundle
 from cricket_predictor.service.predictor import PredictionInputError, predict_live_t20
 
@@ -29,6 +31,10 @@ app.add_middleware(
 )
 
 
+def _requires_player_context(bundle: T20ModelBundle) -> bool:
+    return any(feature in PLAYER_NUMERIC_FEATURES for feature in bundle.features)
+
+
 @lru_cache(maxsize=1)
 def load_configured_t20_model() -> T20ModelBundle:
     configured = os.getenv("T20_MODEL_PATH")
@@ -40,6 +46,30 @@ def load_configured_t20_model() -> T20ModelBundle:
     bundle = load_t20_bundle(model_path)
     if bundle.context_store is None:
         raise RuntimeError("configured T20 model has no serving context store")
+
+    if _requires_player_context(bundle):
+        configured_player_context = os.getenv("T20_PLAYER_CONTEXT_PATH")
+        if configured_player_context:
+            player_context_path = Path(configured_player_context)
+            if not player_context_path.is_file():
+                raise RuntimeError(
+                    "configured T20 player context does not exist: "
+                    f"{player_context_path}"
+                )
+            try:
+                bundle.player_context_store = load_t20_player_context_store(
+                    player_context_path
+                )
+            except (OSError, TypeError, ValueError) as exc:
+                raise RuntimeError(
+                    f"failed to load T20 player context: {player_context_path}"
+                ) from exc
+
+        if bundle.player_context_store is None:
+            raise RuntimeError(
+                "player-aware T20 model requires T20_PLAYER_CONTEXT_PATH "
+                "or a bundled player context store"
+            )
     return bundle
 
 
@@ -49,7 +79,7 @@ def health() -> dict[str, str]:
 
 
 @app.get("/v1/models/current", tags=["models"])
-def current_model() -> dict[str, str]:
+def current_model() -> dict[str, str | bool]:
     try:
         bundle = load_configured_t20_model()
     except RuntimeError as exc:
@@ -57,11 +87,17 @@ def current_model() -> dict[str, str]:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(exc),
         ) from exc
-    return {
+
+    requires_player_context = _requires_player_context(bundle)
+    response: dict[str, str | bool] = {
         "format": "T20",
         "model_version": bundle.version,
         "context_as_of": bundle.context_store.as_of_date,
+        "requires_player_context": requires_player_context,
     }
+    if requires_player_context and bundle.player_context_store is not None:
+        response["player_context_before"] = bundle.player_context_store.before_date
+    return response
 
 
 @app.post(

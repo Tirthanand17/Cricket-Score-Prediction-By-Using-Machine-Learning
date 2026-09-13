@@ -11,9 +11,13 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from cricket_predictor.domain.schemas import InningsTotalPrediction, T20PredictionRequest
 from cricket_predictor.features.player_context_io import load_t20_player_context_store
-from cricket_predictor.features.player_history import PLAYER_NUMERIC_FEATURES
 from cricket_predictor.modeling.t20 import T20ModelBundle, load_t20_bundle
-from cricket_predictor.service.predictor import PredictionInputError, predict_live_t20
+from cricket_predictor.service.predictor import (
+    PredictionInputError,
+    model_requires_historical_context,
+    model_requires_player_context,
+    predict_live_t20,
+)
 
 app = FastAPI(
     title="Cricket Score Prediction API",
@@ -31,10 +35,6 @@ app.add_middleware(
 )
 
 
-def _requires_player_context(bundle: T20ModelBundle) -> bool:
-    return any(feature in PLAYER_NUMERIC_FEATURES for feature in bundle.features)
-
-
 @lru_cache(maxsize=1)
 def load_configured_t20_model() -> T20ModelBundle:
     configured = os.getenv("T20_MODEL_PATH")
@@ -44,10 +44,11 @@ def load_configured_t20_model() -> T20ModelBundle:
     if not model_path.is_file():
         raise RuntimeError(f"configured T20 model does not exist: {model_path}")
     bundle = load_t20_bundle(model_path)
-    if bundle.context_store is None:
-        raise RuntimeError("configured T20 model has no serving context store")
 
-    if _requires_player_context(bundle):
+    if model_requires_historical_context(bundle) and bundle.context_store is None:
+        raise RuntimeError("configured T20 model has no serving historical context store")
+
+    if model_requires_player_context(bundle):
         configured_player_context = os.getenv("T20_PLAYER_CONTEXT_PATH")
         if configured_player_context:
             player_context_path = Path(configured_player_context)
@@ -88,13 +89,16 @@ def current_model() -> dict[str, str | bool]:
             detail=str(exc),
         ) from exc
 
-    requires_player_context = _requires_player_context(bundle)
+    requires_player_context = model_requires_player_context(bundle)
+    requires_historical_context = model_requires_historical_context(bundle)
     response: dict[str, str | bool] = {
         "format": "T20",
         "model_version": bundle.version,
-        "context_as_of": bundle.context_store.as_of_date,
         "requires_player_context": requires_player_context,
+        "requires_historical_context": requires_historical_context,
     }
+    if bundle.context_store is not None:
+        response["context_as_of"] = bundle.context_store.as_of_date
     if requires_player_context and bundle.player_context_store is not None:
         response["player_context_before"] = bundle.player_context_store.before_date
     return response

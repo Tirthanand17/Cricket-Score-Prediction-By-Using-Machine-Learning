@@ -1,0 +1,128 @@
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from cricket_predictor.features.player_history import (
+    BATTER_PRIOR_BOUNDARY_RATE,
+    BATTER_PRIOR_STRIKE_RATE,
+    BOWLER_PRIOR_DOT_RATE,
+    BOWLER_PRIOR_ECONOMY,
+    BOWLER_PRIOR_WICKET_RATE,
+    build_player_daily_priors,
+)
+
+
+def _matches() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {"match_id": "m1", "date": "2024-01-01", "format": "T20"},
+            {"match_id": "m2a", "date": "2024-01-02", "format": "T20"},
+            {"match_id": "m2b", "date": "2024-01-02", "format": "T20"},
+            {"match_id": "m3", "date": "2024-01-03", "format": "T20"},
+        ]
+    )
+
+
+def _deliveries(include_future: bool = True) -> pd.DataFrame:
+    rows = [
+        {
+            "match_id": "m1",
+            "batter_id": "p1",
+            "bowler_id": "b1",
+            "is_legal": True,
+            "runs_batter": 4,
+            "runs_total": 4,
+            "byes": 0,
+            "legbyes": 0,
+            "dismissal_kinds": "",
+        },
+        {
+            "match_id": "m1",
+            "batter_id": "p1",
+            "bowler_id": "b1",
+            "is_legal": True,
+            "runs_batter": 0,
+            "runs_total": 0,
+            "byes": 0,
+            "legbyes": 0,
+            "dismissal_kinds": "bowled",
+        },
+        {
+            "match_id": "m2a",
+            "batter_id": "p1",
+            "bowler_id": "b1",
+            "is_legal": True,
+            "runs_batter": 6,
+            "runs_total": 6,
+            "byes": 0,
+            "legbyes": 0,
+            "dismissal_kinds": "",
+        },
+        {
+            "match_id": "m2b",
+            "batter_id": "p1",
+            "bowler_id": "b1",
+            "is_legal": True,
+            "runs_batter": 6,
+            "runs_total": 6,
+            "byes": 0,
+            "legbyes": 0,
+            "dismissal_kinds": "run out",
+        },
+    ]
+    if include_future:
+        rows.append(
+            {
+                "match_id": "m3",
+                "batter_id": "p1",
+                "bowler_id": "b1",
+                "is_legal": True,
+                "runs_batter": 6,
+                "runs_total": 6,
+                "byes": 0,
+                "legbyes": 0,
+                "dismissal_kinds": "bowled",
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def test_player_priors_exclude_same_day_and_future_matches() -> None:
+    with_future = build_player_daily_priors(
+        matches=_matches(),
+        deliveries=_deliveries(include_future=True),
+    )
+    without_future = build_player_daily_priors(
+        matches=_matches().query("match_id != 'm3'"),
+        deliveries=_deliveries(include_future=False),
+    )
+
+    date = pd.Timestamp("2024-01-02")
+    batter = with_future.batting.query("date == @date and player_id == 'p1'").iloc[0]
+    bowler = with_future.bowling.query("date == @date and player_id == 'b1'").iloc[0]
+    batter_without_future = without_future.batting.query(
+        "date == @date and player_id == 'p1'"
+    ).iloc[0]
+    bowler_without_future = without_future.bowling.query(
+        "date == @date and player_id == 'b1'"
+    ).iloc[0]
+
+    expected_sr = 100.0 * (4.0 + 60.0 * BATTER_PRIOR_STRIKE_RATE / 100.0) / 62.0
+    expected_boundary = (1.0 + 60.0 * BATTER_PRIOR_BOUNDARY_RATE) / 62.0
+    expected_economy = (4.0 * 6.0 + 60.0 * BOWLER_PRIOR_ECONOMY) / 62.0
+    expected_dot = (1.0 + 60.0 * BOWLER_PRIOR_DOT_RATE) / 62.0
+    expected_wicket = (1.0 + 60.0 * BOWLER_PRIOR_WICKET_RATE) / 62.0
+
+    assert np.isclose(batter["prior_strike_rate"], expected_sr)
+    assert np.isclose(batter["prior_boundary_rate"], expected_boundary)
+    assert np.isclose(batter["prior_experience"], np.log1p(2.0))
+    assert np.isclose(bowler["prior_economy"], expected_economy)
+    assert np.isclose(bowler["prior_dot_rate"], expected_dot)
+    assert np.isclose(bowler["prior_wicket_rate"], expected_wicket)
+    assert np.isclose(bowler["prior_experience"], np.log1p(2.0))
+
+    # The second match on 2024-01-02 does not affect the first one because all
+    # same-day statistics are excluded from that date's prior.
+    assert np.isclose(batter["prior_strike_rate"], batter_without_future["prior_strike_rate"])
+    assert np.isclose(bowler["prior_economy"], bowler_without_future["prior_economy"])

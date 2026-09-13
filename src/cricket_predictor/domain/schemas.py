@@ -42,6 +42,11 @@ class T20PredictionRequest(T20LiveState):
 
     @model_validator(mode="after")
     def validate_recent_summaries(self) -> "T20PredictionRequest":
+        if self.legal_balls == 0:
+            raise ValueError("live innings prediction requires at least one legal ball")
+        scheduled_balls = self.scheduled_overs * self.balls_per_over
+        if self.legal_balls >= scheduled_balls or self.wickets == 10:
+            raise ValueError("the innings is already complete")
         if self.runs_last_6 > self.runs_last_12:
             raise ValueError("runs_last_6 cannot exceed runs_last_12")
         if self.runs_last_12 > self.runs_last_18:

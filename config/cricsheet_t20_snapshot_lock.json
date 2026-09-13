@@ -1,0 +1,14 @@
+{
+  "archive": "t20s_json.zip",
+  "artifact": {
+    "artifact_id": 10321857338,
+    "retention_days": 90,
+    "run_id": 34770361305
+  },
+  "captured_at_utc": "2026-09-13T17:02:52.843982+00:00",
+  "dataset": "t20i",
+  "parser_contract": "cricsheet-json-v1",
+  "sha256": "966b20e62138fe38e2112935080e29f6c48db3bb5fc15dc6c51cea61079c9391",
+  "source": "Cricsheet",
+  "source_url": "https://cricsheet.org/downloads/t20s_json.zip"
+}

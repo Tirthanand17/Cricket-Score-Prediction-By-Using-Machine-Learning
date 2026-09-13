@@ -148,7 +148,7 @@ def tune_t20_ensemble(
     step: float = 0.05,
 ) -> dict[str, dict[str, float]]:
     """Tune stage-specific blend weights on later, unseen chronological matches."""
-    _validate_training_frame(tuning)
+    _validate_training_frame(tuning, features=bundle.features)
     predictions = point_model_predictions(bundle, tuning)
     bundle.ensemble_weights = tune_stage_weights(
         frame=tuning,
@@ -163,7 +163,7 @@ def calibrate_t20_intervals(
     calibration: pd.DataFrame,
 ) -> IntervalCalibration:
     """Fit conformal interval corrections on a partition unused for weight tuning."""
-    _validate_training_frame(calibration)
+    _validate_training_frame(calibration, features=bundle.features)
     raw = predict_t20(bundle, calibration, apply_calibration=False)
     fitted = fit_interval_calibration(
         truth=calibration["final_score"].to_numpy(dtype=float),
@@ -241,12 +241,17 @@ def load_t20_bundle(path: Path) -> T20ModelBundle:
     return bundle
 
 
-def _validate_training_frame(frame: pd.DataFrame) -> None:
-    required = set(T20_NUMERIC_FEATURES) | {"final_score", "match_id", "date"}
+def _validate_training_frame(
+    frame: pd.DataFrame,
+    *,
+    features: list[str] | None = None,
+) -> None:
+    required_features = list(T20_NUMERIC_FEATURES if features is None else features)
+    required = set(required_features) | {"final_score", "match_id", "date"}
     missing = sorted(required - set(frame.columns))
     if missing:
         raise ValueError(f"training frame missing columns: {missing}")
     if frame.empty:
         raise ValueError("training frame is empty")
-    if frame[list(T20_NUMERIC_FEATURES) + ["final_score"]].isna().any().any():
+    if frame[required_features + ["final_score"]].isna().any().any():
         raise ValueError("training frame contains missing numeric values")

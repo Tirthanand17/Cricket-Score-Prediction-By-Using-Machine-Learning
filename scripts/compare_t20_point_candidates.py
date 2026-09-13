@@ -12,6 +12,7 @@ import pandas as pd
 from sklearn.ensemble import ExtraTreesRegressor
 
 from cricket_predictor.features.derived import T20_LIVE_DERIVED_FEATURES
+from cricket_predictor.features.player_history import PLAYER_NUMERIC_FEATURES
 from cricket_predictor.features.t20 import T20_STATE_FEATURES, build_t20_first_innings_features
 from cricket_predictor.modeling.ensemble import (
     STAGES,
@@ -136,12 +137,14 @@ def main() -> None:
         matches=matches,
         innings=innings,
         deliveries=deliveries,
+        include_player_priors=True,
     )
     split = chronological_split(frame)
     selection = split_tuning_calibration(split.validation)
 
     state_features = list(T20_STATE_FEATURES)
     live_features = [*T20_STATE_FEATURES, *T20_LIVE_DERIVED_FEATURES]
+    player_features = [*T20_STATE_FEATURES, *PLAYER_NUMERIC_FEATURES]
     candidates = {
         "global_state_extra_trees": (
             "global",
@@ -151,6 +154,10 @@ def main() -> None:
             "global",
             live_features,
         ),
+        "global_state_plus_player_extra_trees": (
+            "global",
+            player_features,
+        ),
         "stage_state_extra_trees": (
             "stage_specialists",
             state_features,
@@ -158,6 +165,10 @@ def main() -> None:
         "stage_state_plus_live_extra_trees": (
             "stage_specialists",
             live_features,
+        ),
+        "stage_state_plus_player_extra_trees": (
+            "stage_specialists",
+            player_features,
         ),
     }
 
@@ -193,6 +204,18 @@ def main() -> None:
         key=lambda name: float(results[name]["point"]["within_20_runs"]),
         reverse=True,
     )
+    ranking_after_6_overs = sorted(
+        results,
+        key=lambda name: float(
+            results[name]["at_fixed_checkpoints"]["after_6_overs"]["mae"]
+        ),
+    )
+    ranking_after_10_overs = sorted(
+        results,
+        key=lambda name: float(
+            results[name]["at_fixed_checkpoints"]["after_10_overs"]["mae"]
+        ),
+    )
 
     report = {
         "generated_at_utc": datetime.now(UTC).isoformat(),
@@ -203,6 +226,8 @@ def main() -> None:
         "half_life_days": args.half_life_days,
         "ranking_by_mae": ranking_by_mae,
         "ranking_by_within_20": ranking_by_within_20,
+        "ranking_after_6_overs_by_mae": ranking_after_6_overs,
+        "ranking_after_10_overs_by_mae": ranking_after_10_overs,
         "results": results,
     }
 

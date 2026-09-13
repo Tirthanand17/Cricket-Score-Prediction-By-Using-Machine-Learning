@@ -5,7 +5,12 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-T20_NUMERIC_FEATURES = [
+from cricket_predictor.features.history import (
+    HISTORICAL_NUMERIC_FEATURES,
+    build_first_innings_historical_priors,
+)
+
+T20_STATE_FEATURES = [
     "current_runs",
     "current_wickets",
     "wickets_in_hand",
@@ -22,6 +27,8 @@ T20_NUMERIC_FEATURES = [
     "boundary_rate_last_12",
     "phase_code",
 ]
+
+T20_NUMERIC_FEATURES = [*T20_STATE_FEATURES, *HISTORICAL_NUMERIC_FEATURES]
 
 T20_CONTEXT_COLUMNS = [
     "match_id",
@@ -154,6 +161,10 @@ def build_t20_first_innings_features(
         [0.0, 1.0],
         default=2.0,
     )
+
+    historical = build_first_innings_historical_priors(matches=matches, innings=innings)
+    historical = historical.drop(columns=["date"])
+    frame = frame.merge(historical, on="match_id", how="left", validate="many_to_one")
 
     # A terminal state makes the final score already known and would inflate metrics.
     frame = frame[(frame["balls_remaining"] > 0) & (frame["current_wickets"] < 10)].copy()

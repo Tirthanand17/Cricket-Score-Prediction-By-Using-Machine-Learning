@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-T20_DERIVED_FEATURES = [
+T20_LIVE_DERIVED_FEATURES = [
     "recent_run_rate_6",
     "recent_run_rate_12",
     "recent_run_rate_18",
@@ -13,6 +13,9 @@ T20_DERIVED_FEATURES = [
     "momentum_12_vs_current",
     "resource_index",
     "wicket_pressure",
+]
+
+T20_PRIOR_DERIVED_FEATURES = [
     "blended_context_prior",
     "projected_minus_global_prior",
     "projected_minus_batting_prior",
@@ -21,6 +24,11 @@ T20_DERIVED_FEATURES = [
     "projected_minus_blended_prior",
     "remaining_runs_to_blended_prior",
     "current_score_fraction_of_prior",
+]
+
+T20_DERIVED_FEATURES = [
+    *T20_LIVE_DERIVED_FEATURES,
+    *T20_PRIOR_DERIVED_FEATURES,
 ]
 
 

@@ -7,10 +7,11 @@ import json
 import shutil
 import urllib.request
 import zipfile
+from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 CRICSHEET_ARCHIVES: dict[str, str] = {
     "t20i": "https://cricsheet.org/downloads/t20s_json.zip",
@@ -48,7 +49,7 @@ def download_snapshot(
     if dataset not in CRICSHEET_ARCHIVES:
         raise ValueError(f"unsupported Cricsheet dataset: {dataset}")
 
-    snapshot_id = snapshot_id or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    snapshot_id = snapshot_id or datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     snapshot_dir = output_root / dataset / snapshot_id
     snapshot_dir.mkdir(parents=True, exist_ok=False)
 
@@ -72,7 +73,7 @@ def download_snapshot(
         "dataset": dataset,
         "source": "Cricsheet",
         "source_url": url,
-        "retrieved_at_utc": datetime.now(timezone.utc).isoformat(),
+        "retrieved_at_utc": datetime.now(UTC).isoformat(),
         "archive": archive_path.name,
         "sha256": sha256_file(archive_path),
         "parser_contract": "cricsheet-json-v1",

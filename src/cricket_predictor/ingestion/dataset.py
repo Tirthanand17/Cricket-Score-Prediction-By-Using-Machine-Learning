@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from collections.abc import Iterable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Iterable
 
 import pandas as pd
 
@@ -39,8 +39,14 @@ def build_parquet_dataset(
 
     output_dir.mkdir(parents=True, exist_ok=False)
 
-    matches_df = pd.DataFrame(matches).sort_values(["date", "match_id"]).reset_index(drop=True)
-    innings_df = pd.DataFrame(innings).sort_values(["match_id", "innings_no"]).reset_index(drop=True)
+    matches_df = (
+        pd.DataFrame(matches).sort_values(["date", "match_id"]).reset_index(drop=True)
+    )
+    innings_df = (
+        pd.DataFrame(innings)
+        .sort_values(["match_id", "innings_no"])
+        .reset_index(drop=True)
+    )
     deliveries_df = (
         pd.DataFrame(deliveries)
         .sort_values(["match_id", "innings_no", "delivery_index"])
@@ -57,7 +63,7 @@ def build_parquet_dataset(
     deliveries_df.to_parquet(paths["deliveries"], index=False)
 
     manifest: dict[str, object] = {
-        "built_at_utc": datetime.now(timezone.utc).isoformat(),
+        "built_at_utc": datetime.now(UTC).isoformat(),
         "source_extracted_dir": str(extracted_dir),
         "allowed_match_types": sorted(allowed),
         "match_count": len(matches_df),

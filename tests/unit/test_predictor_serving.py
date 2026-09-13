@@ -5,14 +5,16 @@ import pytest
 
 from cricket_predictor.domain.schemas import T20PredictionRequest
 from cricket_predictor.features.context_store import T20HistoricalContextStore
-from cricket_predictor.features.derived import T20_LIVE_DERIVED_FEATURES
 from cricket_predictor.features.player_history import (
     PLAYER_NUMERIC_FEATURES,
     BatterAggregate,
     BowlerAggregate,
     T20PlayerContextStore,
 )
-from cricket_predictor.features.t20 import T20_STATE_FEATURES
+from cricket_predictor.features.t20 import (
+    T20_PLAYER_LIVE_FEATURES,
+    T20_STATE_FEATURES,
+)
 from cricket_predictor.modeling.t20 import T20ModelBundle
 from cricket_predictor.service.predictor import (
     PredictionInputError,
@@ -49,7 +51,11 @@ def _player_context() -> T20PlayerContextStore:
     )
 
 
-def _request(*, with_player_ids: bool = True) -> T20PredictionRequest:
+def _request(
+    *,
+    with_player_ids: bool = True,
+    match_date: str | None = "2026-09-13",
+) -> T20PredictionRequest:
     kwargs = {}
     if with_player_ids:
         kwargs = {
@@ -70,6 +76,7 @@ def _request(*, with_player_ids: bool = True) -> T20PredictionRequest:
         wickets_last_12=1,
         dot_rate_last_12=0.33,
         boundary_rate_last_12=0.25,
+        match_date=match_date,
         **kwargs,
     )
 
@@ -87,11 +94,7 @@ def _bundle(*, features: list[str], include_player_context: bool = True) -> T20M
 
 
 def test_player_aware_serving_frame_matches_frozen_feature_contract() -> None:
-    features = [
-        *T20_STATE_FEATURES,
-        *T20_LIVE_DERIVED_FEATURES,
-        *PLAYER_NUMERIC_FEATURES,
-    ]
+    features = list(T20_PLAYER_LIVE_FEATURES)
     bundle = _bundle(features=features)
     request = _request()
 
@@ -111,34 +114,44 @@ def test_player_aware_serving_frame_matches_frozen_feature_contract() -> None:
 
 
 def test_player_aware_model_rejects_missing_request_identities() -> None:
-    features = [
-        *T20_STATE_FEATURES,
-        *T20_LIVE_DERIVED_FEATURES,
-        *PLAYER_NUMERIC_FEATURES,
-    ]
-    bundle = _bundle(features=features)
+    bundle = _bundle(features=list(T20_PLAYER_LIVE_FEATURES))
 
     with pytest.raises(PredictionInputError, match="batter_id, non_striker_id, bowler_id"):
         build_live_t20_feature_frame(_request(with_player_ids=False), bundle)
 
 
+def test_player_aware_model_rejects_missing_match_date() -> None:
+    bundle = _bundle(features=list(T20_PLAYER_LIVE_FEATURES))
+
+    with pytest.raises(PredictionInputError, match="match_date"):
+        build_live_t20_feature_frame(_request(match_date=None), bundle)
+
+
+def test_player_aware_model_rejects_stale_or_future_context_date() -> None:
+    bundle = _bundle(features=list(T20_PLAYER_LIVE_FEATURES))
+
+    with pytest.raises(PredictionInputError, match="player context date mismatch"):
+        build_live_t20_feature_frame(_request(match_date="2026-09-14"), bundle)
+
+
 def test_player_aware_model_fails_closed_without_player_context_store() -> None:
-    features = [
-        *T20_STATE_FEATURES,
-        *T20_LIVE_DERIVED_FEATURES,
-        *PLAYER_NUMERIC_FEATURES,
-    ]
-    bundle = _bundle(features=features, include_player_context=False)
+    bundle = _bundle(
+        features=list(T20_PLAYER_LIVE_FEATURES),
+        include_player_context=False,
+    )
 
     with pytest.raises(RuntimeError, match="no deployable player context store"):
         build_live_t20_feature_frame(_request(), bundle)
 
 
-def test_legacy_model_does_not_require_player_identities() -> None:
-    features = [*T20_STATE_FEATURES, *T20_LIVE_DERIVED_FEATURES]
+def test_legacy_model_does_not_require_player_context_fields() -> None:
+    features = list(T20_STATE_FEATURES)
     bundle = _bundle(features=features, include_player_context=False)
 
-    frame = build_live_t20_feature_frame(_request(with_player_ids=False), bundle)
+    frame = build_live_t20_feature_frame(
+        _request(with_player_ids=False, match_date=None),
+        bundle,
+    )
 
     assert frame.columns.tolist() == features
     assert not set(PLAYER_NUMERIC_FEATURES).intersection(frame.columns)

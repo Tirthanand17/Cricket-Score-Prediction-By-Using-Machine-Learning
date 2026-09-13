@@ -13,6 +13,10 @@ from cricket_predictor.features.history import (
     HISTORICAL_NUMERIC_FEATURES,
     build_first_innings_historical_priors,
 )
+from cricket_predictor.features.player_history import (
+    PLAYER_NUMERIC_FEATURES,
+    add_player_history_features,
+)
 
 T20_STATE_FEATURES = [
     "current_runs",
@@ -55,12 +59,17 @@ def build_t20_first_innings_features(
     innings: pd.DataFrame,
     deliveries: pd.DataFrame,
     require_known_full_length: bool = True,
+    include_player_priors: bool = False,
 ) -> pd.DataFrame:
     """Build live-score training rows using only information known at prediction time.
 
     The first model intentionally targets first-innings totals only. Chase innings
     have different censoring/termination behaviour and will be modeled separately.
     Terminal states are removed because no forecast is needed after an innings ends.
+
+    Player priors are opt-in research features. They use archived statistics from
+    dates strictly before the current match date and are not part of the serving
+    contract until a chronological ablation proves they improve unseen performance.
     """
     match_cols = [
         "match_id",
@@ -173,6 +182,15 @@ def build_t20_first_innings_features(
     frame = frame.merge(historical, on="match_id", how="left", validate="many_to_one")
     frame = add_t20_derived_features(frame)
 
+    player_features: list[str] = []
+    if include_player_priors:
+        frame = add_player_history_features(
+            frame,
+            matches=matches,
+            deliveries=deliveries,
+        )
+        player_features = list(PLAYER_NUMERIC_FEATURES)
+
     # Terminal states make the final score known and would inflate evaluation metrics.
     frame = frame[(frame["balls_remaining"] > 0) & (frame["current_wickets"] < 10)].copy()
     frame["date"] = pd.to_datetime(frame["date"], errors="raise")
@@ -182,6 +200,7 @@ def build_t20_first_innings_features(
         *T20_CONTEXT_COLUMNS,
         "delivery_index",
         *T20_NUMERIC_FEATURES,
+        *player_features,
         "final_score",
     ]
     return frame[output_columns].reset_index(drop=True)

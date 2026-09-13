@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import zipfile
 from pathlib import Path
 
@@ -72,3 +74,59 @@ def test_download_valid_zip_removes_invalid_partial(
 
     assert not destination.exists()
     assert not partial.exists()
+
+
+def test_download_snapshot_records_matching_locked_hash(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    payload = _zip_bytes()
+    expected = hashlib.sha256(payload).hexdigest()
+
+    def fake_download(*, url, destination, partial_path):  # noqa: ANN001, ANN202
+        del url, partial_path
+        destination.write_bytes(payload)
+
+    monkeypatch.setattr(cricsheet, "_download_valid_zip", fake_download)
+
+    snapshot = cricsheet.download_snapshot(
+        dataset="t20i",
+        output_root=tmp_path,
+        snapshot_id="locked",
+        expected_sha256=expected.upper(),
+    )
+    manifest = json.loads(
+        (snapshot / "source_manifest.json").read_text(encoding="utf-8")
+    )
+
+    assert manifest["sha256"] == expected
+    assert manifest["sha256_locked"] is True
+    assert (snapshot / "t20s_json.zip").is_file()
+
+
+def test_download_snapshot_rejects_hash_mismatch_and_cleans_snapshot(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    payload = _zip_bytes()
+
+    def fake_download(*, url, destination, partial_path):  # noqa: ANN001, ANN202
+        del url, partial_path
+        destination.write_bytes(payload)
+
+    monkeypatch.setattr(cricsheet, "_download_valid_zip", fake_download)
+    expected = "0" * 64
+
+    try:
+        cricsheet.download_snapshot(
+            dataset="t20i",
+            output_root=tmp_path,
+            snapshot_id="mismatch",
+            expected_sha256=expected,
+        )
+    except ValueError as exc:
+        assert "SHA-256 mismatch" in str(exc)
+    else:
+        raise AssertionError("hash mismatch must fail")
+
+    assert not (tmp_path / "t20i" / "mismatch").exists()

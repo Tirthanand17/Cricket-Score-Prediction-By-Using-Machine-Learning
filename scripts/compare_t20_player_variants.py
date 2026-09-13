@@ -11,9 +11,12 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import ExtraTreesRegressor
 
-from cricket_predictor.features.derived import T20_LIVE_DERIVED_FEATURES
 from cricket_predictor.features.player_history import PLAYER_NUMERIC_FEATURES
-from cricket_predictor.features.t20 import T20_STATE_FEATURES, build_t20_first_innings_features
+from cricket_predictor.features.t20 import (
+    T20_PLAYER_LIVE_FEATURES,
+    T20_STATE_FEATURES,
+    build_t20_first_innings_features,
+)
 from cricket_predictor.modeling.ensemble import build_training_sample_weights
 from cricket_predictor.modeling.evaluate import (
     checkpoint_metrics,
@@ -102,14 +105,9 @@ def main() -> None:
     selection = split_tuning_calibration(split.validation)
 
     player_features = [*T20_STATE_FEATURES, *PLAYER_NUMERIC_FEATURES]
-    player_live_features = [
-        *T20_STATE_FEATURES,
-        *T20_LIVE_DERIVED_FEATURES,
-        *PLAYER_NUMERIC_FEATURES,
-    ]
     candidates = {
         "global_state_plus_player_extra_trees": player_features,
-        "global_state_plus_live_plus_player_extra_trees": player_live_features,
+        "global_state_plus_live_plus_player_extra_trees": list(T20_PLAYER_LIVE_FEATURES),
     }
 
     results: dict[str, object] = {}

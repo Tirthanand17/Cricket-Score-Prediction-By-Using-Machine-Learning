@@ -42,5 +42,6 @@ jobs:
             tests/unit/test_player_context_io.py \
             tests/unit/test_predictor_serving.py \
             tests/unit/test_schemas.py \
+            tests/unit/test_t20_features.py \
             backend/tests/test_health.py \
             backend/tests/test_model_loading.py

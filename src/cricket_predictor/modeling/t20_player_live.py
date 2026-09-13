@@ -17,6 +17,39 @@ FROZEN_POINT_MODEL_NAME = "extra_trees"
 FROZEN_HALF_LIFE_DAYS = 730.0
 
 
+def frozen_point_model() -> ExtraTreesRegressor:
+    """Return the exact Extra Trees point model selected by historical research."""
+    return ExtraTreesRegressor(
+        n_estimators=400,
+        min_samples_leaf=2,
+        max_features=0.85,
+        bootstrap=False,
+        random_state=43,
+        n_jobs=-1,
+    )
+
+
+def frozen_quantile_model(alpha: float) -> XGBRegressor:
+    """Return one fixed quantile model used only for calibrated uncertainty."""
+    if alpha not in QUANTILES:
+        raise ValueError(f"unsupported frozen T20 quantile: {alpha}")
+    return XGBRegressor(
+        objective="reg:quantileerror",
+        quantile_alpha=alpha,
+        n_estimators=650,
+        learning_rate=0.03,
+        max_depth=7,
+        min_child_weight=5,
+        subsample=0.88,
+        colsample_bytree=0.90,
+        reg_alpha=0.08,
+        reg_lambda=1.8,
+        random_state=42,
+        n_jobs=-1,
+        tree_method="hist",
+    )
+
+
 def train_frozen_t20_player_live_candidate(
     train: pd.DataFrame,
     *,
@@ -43,33 +76,12 @@ def train_frozen_t20_player_live_candidate(
     )
     x_train = train[features]
 
-    point_model = ExtraTreesRegressor(
-        n_estimators=400,
-        min_samples_leaf=2,
-        max_features=0.85,
-        bootstrap=False,
-        random_state=43,
-        n_jobs=-1,
-    )
+    point_model = frozen_point_model()
     point_model.fit(x_train, target, sample_weight=sample_weight)
 
     quantile_models: dict[float, XGBRegressor] = {}
     for alpha in QUANTILES:
-        model = XGBRegressor(
-            objective="reg:quantileerror",
-            quantile_alpha=alpha,
-            n_estimators=650,
-            learning_rate=0.03,
-            max_depth=7,
-            min_child_weight=5,
-            subsample=0.88,
-            colsample_bytree=0.90,
-            reg_alpha=0.08,
-            reg_lambda=1.8,
-            random_state=42,
-            n_jobs=-1,
-            tree_method="hist",
-        )
+        model = frozen_quantile_model(alpha)
         model.fit(x_train, target, sample_weight=sample_weight)
         quantile_models[alpha] = model
 

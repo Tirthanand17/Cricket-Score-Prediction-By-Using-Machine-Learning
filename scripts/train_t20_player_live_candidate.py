@@ -112,7 +112,10 @@ def main() -> None:
                 prediction["q05"].to_numpy(dtype=float),
                 prediction["q95"].to_numpy(dtype=float),
             ),
-            "note": "coverage is measured on the calibration data used to fit offsets; it is not independent test coverage",
+            "note": (
+                "coverage is measured on the calibration data used to fit offsets; "
+                "it is not independent test coverage"
+            ),
         },
     }
 

@@ -4,10 +4,10 @@ import json
 from argparse import ArgumentParser
 from pathlib import Path
 
-from cricket_predictor.ingestion.cricsheet import download_snapshot, extract_snapshot
+from cricket_predictor.ingestion import cricsheet
 
 
-def _locked_sha256(lock_file: Path, dataset: str) -> str:
+def _snapshot_lock(lock_file: Path, dataset: str) -> tuple[str, str | None]:
     lock = json.loads(lock_file.read_text(encoding="utf-8"))
     if lock.get("dataset") != dataset:
         raise ValueError(
@@ -16,7 +16,12 @@ def _locked_sha256(lock_file: Path, dataset: str) -> str:
     digest = lock.get("sha256")
     if not isinstance(digest, str):
         raise ValueError("snapshot lock is missing string sha256")
-    return digest
+
+    mirror_url = lock.get("mirror_url")
+    if mirror_url is not None:
+        if not isinstance(mirror_url, str) or not mirror_url.startswith("https://"):
+            raise ValueError("snapshot lock mirror_url must be an https URL")
+    return digest, mirror_url
 
 
 def main() -> None:
@@ -41,9 +46,11 @@ def main() -> None:
 
     expected_sha256 = args.expected_sha256
     if args.lock_file is not None:
-        expected_sha256 = _locked_sha256(args.lock_file, args.dataset)
+        expected_sha256, mirror_url = _snapshot_lock(args.lock_file, args.dataset)
+        if mirror_url is not None:
+            cricsheet.CRICSHEET_ARCHIVES[args.dataset] = mirror_url
 
-    snapshot_dir = download_snapshot(
+    snapshot_dir = cricsheet.download_snapshot(
         dataset=args.dataset,
         output_root=args.output_root,
         snapshot_id=args.snapshot_id,
@@ -56,7 +63,7 @@ def main() -> None:
     print(f"archive_sha256={manifest['sha256']}")
     print(f"archive_sha256_locked={manifest['sha256_locked']}")
     if args.extract:
-        extracted = extract_snapshot(snapshot_dir)
+        extracted = cricsheet.extract_snapshot(snapshot_dir)
         print(f"extracted={extracted}")
 
 

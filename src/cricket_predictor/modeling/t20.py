@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 from xgboost import XGBRegressor
 
+from cricket_predictor.features.context_store import T20HistoricalContextStore
 from cricket_predictor.features.t20 import T20_NUMERIC_FEATURES
 
 QUANTILES = (0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95)
@@ -22,9 +23,14 @@ class T20ModelBundle:
     features: list[str]
     point_model: XGBRegressor
     quantile_models: dict[float, XGBRegressor]
+    context_store: T20HistoricalContextStore | None = None
 
 
-def train_t20_models(train: pd.DataFrame) -> T20ModelBundle:
+def train_t20_models(
+    train: pd.DataFrame,
+    *,
+    context_store: T20HistoricalContextStore | None = None,
+) -> T20ModelBundle:
     """Train point and quantile models on a leakage-safe T20 training partition."""
     _validate_training_frame(train)
     features = list(T20_NUMERIC_FEATURES)
@@ -73,6 +79,7 @@ def train_t20_models(train: pd.DataFrame) -> T20ModelBundle:
         features=features,
         point_model=point_model,
         quantile_models=quantile_models,
+        context_store=context_store,
     )
 
 

@@ -10,6 +10,7 @@ from cricket_predictor.domain.schemas import (
     PredictionInterval,
     T20PredictionRequest,
 )
+from cricket_predictor.features.derived import add_t20_derived_features
 from cricket_predictor.features.t20 import T20_NUMERIC_FEATURES
 from cricket_predictor.modeling.t20 import T20ModelBundle, predict_t20
 
@@ -25,9 +26,7 @@ def build_live_t20_feature_frame(
 
     scheduled_balls = request.scheduled_overs * request.balls_per_over
     balls_remaining = scheduled_balls - request.legal_balls
-    current_run_rate = (
-        request.runs * request.balls_per_over / request.legal_balls
-    )
+    current_run_rate = request.runs * request.balls_per_over / request.legal_balls
     projected_score_current_rr = request.runs * scheduled_balls / request.legal_balls
     phase_code = 0.0 if request.legal_balls <= 36 else (1.0 if request.legal_balls <= 90 else 2.0)
 
@@ -56,17 +55,18 @@ def build_live_t20_feature_frame(
         )
     )
 
-    missing = [feature for feature in T20_NUMERIC_FEATURES if feature not in features]
+    frame = add_t20_derived_features(pd.DataFrame([features]))
+    missing = [feature for feature in T20_NUMERIC_FEATURES if feature not in frame.columns]
     if missing:
         raise RuntimeError(f"serving feature parity failure: missing {missing}")
-    return pd.DataFrame([{name: features[name] for name in T20_NUMERIC_FEATURES}])
+    return frame[T20_NUMERIC_FEATURES].copy()
 
 
 def predict_live_t20(
     request: T20PredictionRequest,
     bundle: T20ModelBundle,
 ) -> InningsTotalPrediction:
-    """Predict a live first-innings total with calibrated-target quantile outputs."""
+    """Predict a first-innings total with calibrated uncertainty outputs."""
     if bundle.context_store is None:
         raise RuntimeError("model bundle has no historical context store")
 

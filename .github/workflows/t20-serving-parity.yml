@@ -1,0 +1,44 @@
+name: t20-serving-parity
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [benchmark/t20-serving-parity]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: t20-serving-parity-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install project
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[api,dev]"
+
+      - name: Lint serving parity changes
+        run: ruff check src backend tests scripts
+
+      - name: Run serving parity tests
+        run: |
+          pytest -q \
+            tests/unit/test_player_history.py \
+            tests/unit/test_predictor_serving.py \
+            tests/unit/test_schemas.py \
+            backend/tests/test_health.py

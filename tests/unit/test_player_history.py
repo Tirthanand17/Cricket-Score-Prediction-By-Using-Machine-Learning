@@ -88,6 +88,11 @@ def _deliveries(include_future: bool = True) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def _player_row(frame: pd.DataFrame, target_date: pd.Timestamp, player_id: str) -> pd.Series:
+    mask = (frame["date"] == target_date) & (frame["player_id"] == player_id)
+    return frame.loc[mask].iloc[0]
+
+
 def test_player_priors_exclude_same_day_and_future_matches() -> None:
     with_future = build_player_daily_priors(
         matches=_matches(),
@@ -98,15 +103,11 @@ def test_player_priors_exclude_same_day_and_future_matches() -> None:
         deliveries=_deliveries(include_future=False),
     )
 
-    date = pd.Timestamp("2024-01-02")
-    batter = with_future.batting.query("date == @date and player_id == 'p1'").iloc[0]
-    bowler = with_future.bowling.query("date == @date and player_id == 'b1'").iloc[0]
-    batter_without_future = without_future.batting.query(
-        "date == @date and player_id == 'p1'"
-    ).iloc[0]
-    bowler_without_future = without_future.bowling.query(
-        "date == @date and player_id == 'b1'"
-    ).iloc[0]
+    target_date = pd.Timestamp("2024-01-02")
+    batter = _player_row(with_future.batting, target_date, "p1")
+    bowler = _player_row(with_future.bowling, target_date, "b1")
+    batter_without_future = _player_row(without_future.batting, target_date, "p1")
+    bowler_without_future = _player_row(without_future.bowling, target_date, "b1")
 
     expected_sr = 100.0 * (4.0 + 60.0 * BATTER_PRIOR_STRIKE_RATE / 100.0) / 62.0
     expected_boundary = (1.0 + 60.0 * BATTER_PRIOR_BOUNDARY_RATE) / 62.0

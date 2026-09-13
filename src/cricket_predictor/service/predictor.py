@@ -69,22 +69,32 @@ def build_live_t20_feature_frame(
                 "player-aware model bundle has no deployable player context store"
             )
 
-        missing_identities: list[str] = []
+        missing_fields: list[str] = []
+        if request.match_date is None:
+            missing_fields.append("match_date")
         if any(feature.startswith("batter_prior_") for feature in required_player_features):
             if request.batter_id is None:
-                missing_identities.append("batter_id")
+                missing_fields.append("batter_id")
         if any(
             feature.startswith("non_striker_prior_") for feature in required_player_features
         ):
             if request.non_striker_id is None:
-                missing_identities.append("non_striker_id")
+                missing_fields.append("non_striker_id")
         if any(feature.startswith("bowler_prior_") for feature in required_player_features):
             if request.bowler_id is None:
-                missing_identities.append("bowler_id")
-        if missing_identities:
+                missing_fields.append("bowler_id")
+        if missing_fields:
             raise PredictionInputError(
-                "player-aware model requires request identities: "
-                + ", ".join(missing_identities)
+                "player-aware model requires request fields: "
+                + ", ".join(missing_fields)
+            )
+
+        match_date = request.match_date.isoformat()
+        if player_context.before_date != match_date:
+            raise PredictionInputError(
+                "player context date mismatch: "
+                f"context is strictly before {player_context.before_date}, "
+                f"request match_date is {match_date}"
             )
 
         features.update(

@@ -5,7 +5,6 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from backend.app import main
-from cricket_predictor.features.context_store import T20HistoricalContextStore
 from cricket_predictor.features.player_context_io import save_t20_player_context_store
 from cricket_predictor.features.player_history import T20PlayerContextStore
 from cricket_predictor.features.t20 import T20_PLAYER_LIVE_FEATURES
@@ -24,14 +23,6 @@ def _write_player_aware_artifacts(tmp_path: Path) -> tuple[Path, Path]:
         point_models={},
         ensemble_weights={},
         quantile_models={},
-        context_store=T20HistoricalContextStore(
-            as_of_date="2026-09-12",
-            global_score=160.0,
-            prior_strength=8.0,
-            batting={},
-            bowling={},
-            venues={},
-        ),
     )
     save_t20_bundle(bundle, model_path)
     save_t20_player_context_store(
@@ -62,6 +53,7 @@ def test_player_aware_model_loads_external_context(tmp_path: Path, monkeypatch) 
 
     bundle = main.load_configured_t20_model()
 
+    assert bundle.context_store is None
     assert bundle.player_context_store is not None
     assert bundle.player_context_store.before_date == "2026-09-13"
     main.load_configured_t20_model.cache_clear()
@@ -79,7 +71,9 @@ def test_current_model_exposes_player_context_requirement(
     assert response.status_code == 200
     payload = response.json()
     assert payload["requires_player_context"] is True
+    assert payload["requires_historical_context"] is False
     assert payload["player_context_before"] == "2026-09-13"
+    assert "context_as_of" not in payload
     main.load_configured_t20_model.cache_clear()
 
 

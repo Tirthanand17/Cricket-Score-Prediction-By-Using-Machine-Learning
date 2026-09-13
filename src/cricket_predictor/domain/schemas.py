@@ -1,5 +1,7 @@
 """Validated request/response contracts shared by model and API layers."""
 
+from datetime import date
+
 from pydantic import BaseModel, Field, model_validator
 
 from cricket_predictor.domain.formats import CricketFormat, limited_overs_balls_remaining
@@ -39,6 +41,7 @@ class T20PredictionRequest(T20LiveState):
     wickets_last_12: int = Field(ge=0, le=10)
     dot_rate_last_12: float = Field(ge=0.0, le=1.0)
     boundary_rate_last_12: float = Field(ge=0.0, le=1.0)
+    match_date: date | None = None
     batter_id: str | None = Field(default=None, min_length=1, max_length=100)
     non_striker_id: str | None = Field(default=None, min_length=1, max_length=100)
     bowler_id: str | None = Field(default=None, min_length=1, max_length=100)

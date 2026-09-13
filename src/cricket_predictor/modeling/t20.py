@@ -14,6 +14,7 @@ from sklearn.ensemble import ExtraTreesRegressor, HistGradientBoostingRegressor
 from xgboost import XGBRegressor
 
 from cricket_predictor.features.context_store import T20HistoricalContextStore
+from cricket_predictor.features.player_history import T20PlayerContextStore
 from cricket_predictor.features.t20 import T20_NUMERIC_FEATURES
 from cricket_predictor.modeling.calibration import (
     IntervalCalibration,
@@ -40,6 +41,7 @@ class T20ModelBundle:
     quantile_models: dict[float, XGBRegressor]
     calibration: IntervalCalibration | None = None
     context_store: T20HistoricalContextStore | None = None
+    player_context_store: T20PlayerContextStore | None = None
     target_name: str = "remaining_runs"
 
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import joblib
@@ -67,7 +67,7 @@ def train_t20_models(train: pd.DataFrame) -> T20ModelBundle:
         model.fit(x_train, y_train)
         quantile_models[alpha] = model
 
-    version = datetime.now(timezone.utc).strftime("t20-total-%Y%m%dT%H%M%SZ")
+    version = datetime.now(UTC).strftime("t20-total-%Y%m%dT%H%M%SZ")
     return T20ModelBundle(
         version=version,
         features=features,

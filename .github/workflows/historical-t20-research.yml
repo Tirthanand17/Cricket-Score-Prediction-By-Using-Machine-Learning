@@ -27,6 +27,7 @@ jobs:
       PROCESSED_DIR: data/processed/t20-benchmark
       MODEL_DIR: models/t20-benchmark
       REPORT_DIR: reports
+      SNAPSHOT_LOCK: config/cricsheet_t20_snapshot_lock.json
 
     steps:
       - name: Check out repository
@@ -43,12 +44,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[api,dev]"
 
-      - name: Download official Cricsheet T20 snapshot
+      - name: Download locked Cricsheet T20 snapshot
         run: |
           python scripts/download_cricsheet.py \
             --dataset t20i \
             --output-root "$RAW_ROOT" \
             --snapshot-id "$SNAPSHOT_ID" \
+            --lock-file "$SNAPSHOT_LOCK" \
             --extract
 
       - name: Build normalized T20 Parquet dataset
@@ -96,6 +98,15 @@ jobs:
               "This run uses archived Cricsheet matches only. The final historical holdout remains unopened.",
               "",
           ]
+
+          manifest_path = Path(os.environ["RAW_ROOT"]) / "t20i" / os.environ["SNAPSHOT_ID"] / "source_manifest.json"
+          if manifest_path.exists():
+              manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+              lines.extend([
+                  f"- Dataset SHA-256: `{manifest['sha256']}`",
+                  f"- Dataset hash lock enforced: {manifest['sha256_locked']}",
+                  "",
+              ])
 
           evaluation = Path("models/t20-benchmark/evaluation.json")
           if evaluation.exists():
@@ -149,7 +160,7 @@ jobs:
           summary.write_text("\n".join(lines), encoding="utf-8")
           PY
 
-      - name: Upload historical research reports
+      - name: Upload historical research provenance
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -162,3 +173,4 @@ jobs:
             models/t20-benchmark/evaluation.json
             data/raw/cricsheet/t20i/${{ env.SNAPSHOT_ID }}/source_manifest.json
             data/processed/t20-benchmark/dataset_manifest.json
+            config/cricsheet_t20_snapshot_lock.json

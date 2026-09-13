@@ -42,6 +42,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
 
+      - name: Validate research code
+        run: |
+          ruff check src tests scripts
+          pytest tests/unit/test_player_history.py tests/unit/test_t20_features.py
+
       - name: Download official Cricsheet T20 snapshot
         run: |
           python scripts/download_cricsheet.py \
@@ -88,6 +93,8 @@ jobs:
                   f"- Hidden test matches: {report.get('hidden_test_matches', 'n/a')}",
                   f"- Ranking by MAE: {', '.join(report.get('ranking_by_mae', []))}",
                   f"- Ranking by within +/-20: {', '.join(report.get('ranking_by_within_20', []))}",
+                  f"- Ranking after 6 overs: {', '.join(report.get('ranking_after_6_overs_by_mae', []))}",
+                  f"- Ranking after 10 overs: {', '.join(report.get('ranking_after_10_overs_by_mae', []))}",
               ])
           summary.write_text("\n".join(lines), encoding="utf-8")
           PY

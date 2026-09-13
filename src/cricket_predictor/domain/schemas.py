@@ -15,7 +15,6 @@ class T20LiveState(BaseModel):
     batting_team: str = Field(min_length=1, max_length=100)
     bowling_team: str = Field(min_length=1, max_length=100)
     venue: str | None = Field(default=None, max_length=200)
-    recent_legal_ball_runs: list[int] = Field(default_factory=list, max_length=30)
 
     @model_validator(mode="after")
     def validate_state(self) -> "T20LiveState":
@@ -28,6 +27,27 @@ class T20LiveState(BaseModel):
         )
         if self.wickets == 10 and self.legal_balls == 0:
             raise ValueError("an innings cannot be all out before a legal ball")
+        return self
+
+
+class T20PredictionRequest(T20LiveState):
+    """Live T20 state plus recent-state summaries used by the trained model."""
+
+    runs_last_6: int = Field(ge=0)
+    runs_last_12: int = Field(ge=0)
+    runs_last_18: int = Field(ge=0)
+    wickets_last_12: int = Field(ge=0, le=10)
+    dot_rate_last_12: float = Field(ge=0.0, le=1.0)
+    boundary_rate_last_12: float = Field(ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def validate_recent_summaries(self) -> "T20PredictionRequest":
+        if self.runs_last_6 > self.runs_last_12:
+            raise ValueError("runs_last_6 cannot exceed runs_last_12")
+        if self.runs_last_12 > self.runs_last_18:
+            raise ValueError("runs_last_12 cannot exceed runs_last_18")
+        if self.wickets_last_12 > self.wickets:
+            raise ValueError("wickets_last_12 cannot exceed current wickets")
         return self
 
 
@@ -44,3 +64,4 @@ class InningsTotalPrediction(BaseModel):
     interval_80: PredictionInterval
     interval_90: PredictionInterval
     model_version: str
+    context_as_of: str

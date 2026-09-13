@@ -10,7 +10,13 @@ from cricket_predictor.domain.schemas import (
     PredictionInterval,
     T20PredictionRequest,
 )
-from cricket_predictor.features.derived import add_t20_derived_features
+from cricket_predictor.features.derived import (
+    T20_LIVE_DERIVED_FEATURES,
+    T20_PRIOR_DERIVED_FEATURES,
+    add_t20_live_derived_features,
+    add_t20_prior_derived_features,
+)
+from cricket_predictor.features.history import HISTORICAL_NUMERIC_FEATURES
 from cricket_predictor.features.player_history import PLAYER_NUMERIC_FEATURES
 from cricket_predictor.modeling.t20 import T20ModelBundle, predict_t20
 
@@ -19,15 +25,22 @@ class PredictionInputError(ValueError):
     """The live request cannot satisfy the configured model feature contract."""
 
 
+def model_requires_historical_context(bundle: T20ModelBundle) -> bool:
+    """Return whether serving the bundle needs team/venue historical priors."""
+    required = set(HISTORICAL_NUMERIC_FEATURES) | set(T20_PRIOR_DERIVED_FEATURES)
+    return any(feature in required for feature in bundle.features)
+
+
+def model_requires_player_context(bundle: T20ModelBundle) -> bool:
+    """Return whether serving the bundle needs date-scoped player priors."""
+    return any(feature in PLAYER_NUMERIC_FEATURES for feature in bundle.features)
+
+
 def build_live_t20_feature_frame(
     request: T20PredictionRequest,
     bundle: T20ModelBundle,
 ) -> pd.DataFrame:
     """Build the exact numeric feature contract expected by the T20 model."""
-    context = bundle.context_store
-    if context is None:
-        raise RuntimeError("model bundle has no historical context store")
-
     scheduled_balls = request.scheduled_overs * request.balls_per_over
     balls_remaining = scheduled_balls - request.legal_balls
     current_run_rate = request.runs * request.balls_per_over / request.legal_balls
@@ -51,13 +64,18 @@ def build_live_t20_feature_frame(
         "boundary_rate_last_12": float(request.boundary_rate_last_12),
         "phase_code": phase_code,
     }
-    features.update(
-        context.features(
-            batting_team=request.batting_team,
-            bowling_team=request.bowling_team,
-            venue=request.venue,
+
+    if model_requires_historical_context(bundle):
+        context = bundle.context_store
+        if context is None:
+            raise RuntimeError("model bundle has no historical context store")
+        features.update(
+            context.features(
+                batting_team=request.batting_team,
+                bowling_team=request.bowling_team,
+                venue=request.venue,
+            )
         )
-    )
 
     required_player_features = [
         feature for feature in PLAYER_NUMERIC_FEATURES if feature in bundle.features
@@ -105,7 +123,12 @@ def build_live_t20_feature_frame(
             )
         )
 
-    frame = add_t20_derived_features(pd.DataFrame([features]))
+    frame = pd.DataFrame([features])
+    if any(feature in T20_LIVE_DERIVED_FEATURES for feature in bundle.features):
+        frame = add_t20_live_derived_features(frame)
+    if any(feature in T20_PRIOR_DERIVED_FEATURES for feature in bundle.features):
+        frame = add_t20_prior_derived_features(frame)
+
     missing = [feature for feature in bundle.features if feature not in frame.columns]
     if missing:
         raise RuntimeError(f"serving feature parity failure: missing {missing}")
@@ -117,9 +140,6 @@ def predict_live_t20(
     bundle: T20ModelBundle,
 ) -> InningsTotalPrediction:
     """Predict a first-innings total with calibrated uncertainty outputs."""
-    if bundle.context_store is None:
-        raise RuntimeError("model bundle has no historical context store")
-
     frame = build_live_t20_feature_frame(request, bundle)
     prediction = predict_t20(bundle, frame).iloc[0]
     return InningsTotalPrediction(
@@ -139,5 +159,13 @@ def predict_live_t20(
             upper=float(prediction["q95"]),
         ),
         model_version=bundle.version,
-        context_as_of=bundle.context_store.as_of_date,
+        context_as_of=_serving_context_as_of(bundle),
     )
+
+
+def _serving_context_as_of(bundle: T20ModelBundle) -> str:
+    if model_requires_player_context(bundle) and bundle.player_context_store is not None:
+        return bundle.player_context_store.before_date
+    if model_requires_historical_context(bundle) and bundle.context_store is not None:
+        return bundle.context_store.as_of_date
+    return "request-only"

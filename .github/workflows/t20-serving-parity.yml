@@ -39,6 +39,8 @@ jobs:
         run: |
           pytest -q \
             tests/unit/test_player_history.py \
+            tests/unit/test_player_context_io.py \
             tests/unit/test_predictor_serving.py \
             tests/unit/test_schemas.py \
-            backend/tests/test_health.py
+            backend/tests/test_health.py \
+            backend/tests/test_model_loading.py

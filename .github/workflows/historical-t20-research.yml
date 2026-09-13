@@ -65,6 +65,13 @@ jobs:
             --output "$REPORT_DIR/t20_feature_ablation.json" \
             --half-life-days 730
 
+      - name: Compare focused Extra Trees point candidates
+        run: |
+          python scripts/compare_t20_point_candidates.py \
+            --data-dir "$PROCESSED_DIR" \
+            --output "$REPORT_DIR/t20_point_candidate_comparison.json" \
+            --half-life-days 730
+
       - name: Train tune and calibrate historical ensemble
         run: |
           python scripts/train_t20.py \
@@ -126,6 +133,19 @@ jobs:
                   ]
               )
 
+          candidates = Path("reports/t20_point_candidate_comparison.json")
+          if candidates.exists():
+              report = json.loads(candidates.read_text(encoding="utf-8"))
+              lines.extend(
+                  [
+                      "## Focused Extra Trees candidates",
+                      "",
+                      f"- Ranking by tuning MAE: {', '.join(report.get('ranking_by_mae', []))}",
+                      f"- Ranking by within +/-20: {', '.join(report.get('ranking_by_within_20', []))}",
+                      "",
+                  ]
+              )
+
           summary.write_text("\n".join(lines), encoding="utf-8")
           PY
 
@@ -138,6 +158,7 @@ jobs:
           if-no-files-found: warn
           path: |
             reports/t20_feature_ablation.json
+            reports/t20_point_candidate_comparison.json
             models/t20-benchmark/evaluation.json
             data/raw/cricsheet/t20i/${{ env.SNAPSHOT_ID }}/source_manifest.json
             data/processed/t20-benchmark/dataset_manifest.json

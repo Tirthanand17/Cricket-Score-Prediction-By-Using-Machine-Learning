@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from cricket_predictor.domain.schemas import InningsTotalPrediction, T20PredictionRequest
 from cricket_predictor.modeling.t20 import T20ModelBundle, load_t20_bundle
-from cricket_predictor.service.predictor import predict_live_t20
+from cricket_predictor.service.predictor import PredictionInputError, predict_live_t20
 
 app = FastAPI(
     title="Cricket Score Prediction API",
@@ -73,6 +73,11 @@ def predict_t20_total(request: T20PredictionRequest) -> InningsTotalPrediction:
     try:
         bundle = load_configured_t20_model()
         return predict_live_t20(request, bundle)
+    except PredictionInputError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
     except RuntimeError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

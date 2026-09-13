@@ -10,6 +10,7 @@ from cricket_predictor.features.player_history import (
     BOWLER_PRIOR_ECONOMY,
     BOWLER_PRIOR_WICKET_RATE,
     build_player_daily_priors,
+    build_t20_player_context_store,
 )
 
 
@@ -127,3 +128,46 @@ def test_player_priors_exclude_same_day_and_future_matches() -> None:
     # same-day statistics are excluded from that date's prior.
     assert np.isclose(batter["prior_strike_rate"], batter_without_future["prior_strike_rate"])
     assert np.isclose(bowler["prior_economy"], bowler_without_future["prior_economy"])
+
+
+def test_player_context_store_matches_daily_prior_contract() -> None:
+    priors = build_player_daily_priors(matches=_matches(), deliveries=_deliveries())
+    target_date = pd.Timestamp("2024-01-02")
+    daily_batter = _player_row(priors.batting, target_date, "p1")
+    daily_bowler = _player_row(priors.bowling, target_date, "b1")
+
+    store = build_t20_player_context_store(
+        matches=_matches(),
+        deliveries=_deliveries(),
+        before_date=target_date,
+    )
+    features = store.features(
+        batter_id="p1",
+        non_striker_id="unknown-player",
+        bowler_id="b1",
+    )
+
+    assert store.before_date == "2024-01-02"
+    assert np.isclose(
+        features["batter_prior_strike_rate"], daily_batter["prior_strike_rate"]
+    )
+    assert np.isclose(
+        features["batter_prior_boundary_rate"], daily_batter["prior_boundary_rate"]
+    )
+    assert np.isclose(
+        features["batter_prior_experience"], daily_batter["prior_experience"]
+    )
+    assert np.isclose(features["bowler_prior_economy"], daily_bowler["prior_economy"])
+    assert np.isclose(features["bowler_prior_dot_rate"], daily_bowler["prior_dot_rate"])
+    assert np.isclose(
+        features["bowler_prior_wicket_rate"], daily_bowler["prior_wicket_rate"]
+    )
+    assert np.isclose(
+        features["bowler_prior_experience"], daily_bowler["prior_experience"]
+    )
+
+    # Unknown players use exactly the same cold-start priors as offline feature
+    # generation instead of failing or inventing identity-dependent defaults.
+    assert features["non_striker_prior_strike_rate"] == BATTER_PRIOR_STRIKE_RATE
+    assert features["non_striker_prior_boundary_rate"] == BATTER_PRIOR_BOUNDARY_RATE
+    assert features["non_striker_prior_experience"] == 0.0

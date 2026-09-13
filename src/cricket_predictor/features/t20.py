@@ -7,6 +7,7 @@ import pandas as pd
 
 from cricket_predictor.features.derived import (
     T20_DERIVED_FEATURES,
+    T20_LIVE_DERIVED_FEATURES,
     add_t20_derived_features,
 )
 from cricket_predictor.features.history import (
@@ -34,6 +35,14 @@ T20_STATE_FEATURES = [
     "dot_rate_last_12",
     "boundary_rate_last_12",
     "phase_code",
+]
+
+# Frozen candidate selected by the tuning + calibration research gate. Keep this
+# single definition shared by research, artifact training, and serving-parity tests.
+T20_PLAYER_LIVE_FEATURES = [
+    *T20_STATE_FEATURES,
+    *T20_LIVE_DERIVED_FEATURES,
+    *PLAYER_NUMERIC_FEATURES,
 ]
 
 T20_NUMERIC_FEATURES = [

@@ -35,6 +35,9 @@ jobs:
       - name: Lint serving parity changes
         run: ruff check src backend tests scripts
 
+      - name: Verify frozen candidate lock
+        run: python scripts/verify_t20_candidate_lock.py
+
       - name: Run serving parity tests
         run: |
           pytest -q \

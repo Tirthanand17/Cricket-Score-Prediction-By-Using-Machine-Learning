@@ -15,6 +15,10 @@ from cricket_predictor.features.player_history import PLAYER_NUMERIC_FEATURES
 from cricket_predictor.modeling.t20 import T20ModelBundle, predict_t20
 
 
+class PredictionInputError(ValueError):
+    """The live request cannot satisfy the configured model feature contract."""
+
+
 def build_live_t20_feature_frame(
     request: T20PredictionRequest,
     bundle: T20ModelBundle,
@@ -78,7 +82,7 @@ def build_live_t20_feature_frame(
             if request.bowler_id is None:
                 missing_identities.append("bowler_id")
         if missing_identities:
-            raise ValueError(
+            raise PredictionInputError(
                 "player-aware model requires request identities: "
                 + ", ".join(missing_identities)
             )

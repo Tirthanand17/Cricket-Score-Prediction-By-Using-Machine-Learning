@@ -7,24 +7,47 @@ from pathlib import Path
 from cricket_predictor.ingestion.cricsheet import download_snapshot, extract_snapshot
 
 
+def _locked_sha256(lock_file: Path, dataset: str) -> str:
+    lock = json.loads(lock_file.read_text(encoding="utf-8"))
+    if lock.get("dataset") != dataset:
+        raise ValueError(
+            f"snapshot lock dataset {lock.get('dataset')!r} does not match {dataset!r}"
+        )
+    digest = lock.get("sha256")
+    if not isinstance(digest, str):
+        raise ValueError("snapshot lock is missing string sha256")
+    return digest
+
+
 def main() -> None:
     parser = ArgumentParser()
     parser.add_argument("--dataset", choices=["t20i"], default="t20i")
     parser.add_argument("--output-root", type=Path, default=Path("data/raw/cricsheet"))
     parser.add_argument("--snapshot-id", default=None)
-    parser.add_argument(
+    lock_group = parser.add_mutually_exclusive_group()
+    lock_group.add_argument(
         "--expected-sha256",
         default=None,
         help="Fail closed unless the downloaded archive matches this SHA-256.",
     )
+    lock_group.add_argument(
+        "--lock-file",
+        type=Path,
+        default=None,
+        help="JSON snapshot lock containing dataset and sha256 fields.",
+    )
     parser.add_argument("--extract", action="store_true")
     args = parser.parse_args()
+
+    expected_sha256 = args.expected_sha256
+    if args.lock_file is not None:
+        expected_sha256 = _locked_sha256(args.lock_file, args.dataset)
 
     snapshot_dir = download_snapshot(
         dataset=args.dataset,
         output_root=args.output_root,
         snapshot_id=args.snapshot_id,
-        expected_sha256=args.expected_sha256,
+        expected_sha256=expected_sha256,
     )
     manifest_path = snapshot_dir / "source_manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))

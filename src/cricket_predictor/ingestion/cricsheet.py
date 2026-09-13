@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import time
 import urllib.request
 import zipfile
 from collections.abc import Iterable
@@ -17,6 +18,8 @@ CRICSHEET_ARCHIVES: dict[str, str] = {
     "t20i": "https://cricsheet.org/downloads/t20s_json.zip",
 }
 
+DOWNLOAD_ATTEMPTS = 4
+DOWNLOAD_TIMEOUT_SECONDS = 120
 NON_WICKET_DISMISSALS = {"retired hurt"}
 
 
@@ -43,8 +46,10 @@ def download_snapshot(
 ) -> Path:
     """Download one immutable official Cricsheet archive and write a manifest.
 
-    Returns the newly created snapshot directory. Existing snapshot directories
-    are never overwritten.
+    A download is accepted only after it is verified as a readable ZIP archive.
+    Transient HTTP/challenge/error responses are retried before the snapshot is
+    failed. Returns the newly created snapshot directory. Existing snapshot
+    directories are never overwritten.
     """
     if dataset not in CRICSHEET_ARCHIVES:
         raise ValueError(f"unsupported Cricsheet dataset: {dataset}")
@@ -55,16 +60,14 @@ def download_snapshot(
 
     url = CRICSHEET_ARCHIVES[dataset]
     archive_path = snapshot_dir / Path(url).name
-    request = urllib.request.Request(
-        url,
-        headers={"User-Agent": "cricket-score-prediction/0.1 (+research project)"},
-    )
+    partial_path = archive_path.with_suffix(f"{archive_path.suffix}.part")
 
     try:
-        with urllib.request.urlopen(request, timeout=120) as response, archive_path.open(
-            "wb"
-        ) as output:
-            shutil.copyfileobj(response, output)
+        _download_valid_zip(
+            url=url,
+            destination=archive_path,
+            partial_path=partial_path,
+        )
     except Exception:
         shutil.rmtree(snapshot_dir, ignore_errors=True)
         raise
@@ -85,6 +88,56 @@ def download_snapshot(
     return snapshot_dir
 
 
+def _download_valid_zip(
+    *,
+    url: str,
+    destination: Path,
+    partial_path: Path,
+    attempts: int = DOWNLOAD_ATTEMPTS,
+) -> None:
+    """Download and validate a ZIP, retrying transient or invalid responses."""
+    if attempts < 1:
+        raise ValueError("download attempts must be at least one")
+
+    last_error: Exception | None = None
+    for attempt in range(1, attempts + 1):
+        partial_path.unlink(missing_ok=True)
+        request = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": "cricket-score-prediction/0.1 (+research project)",
+                "Accept": "application/zip,application/octet-stream,*/*;q=0.5",
+                "Cache-Control": "no-cache",
+            },
+        )
+        try:
+            with urllib.request.urlopen(
+                request,
+                timeout=DOWNLOAD_TIMEOUT_SECONDS,
+            ) as response, partial_path.open("wb") as output:
+                status = getattr(response, "status", 200)
+                if status != 200:
+                    raise OSError(f"Cricsheet returned HTTP {status}")
+                shutil.copyfileobj(response, output)
+
+            if partial_path.stat().st_size == 0:
+                raise ValueError("Cricsheet returned an empty archive")
+            if not zipfile.is_zipfile(partial_path):
+                raise ValueError("Cricsheet response is not a valid ZIP archive")
+
+            partial_path.replace(destination)
+            return
+        except Exception as exc:
+            last_error = exc
+            partial_path.unlink(missing_ok=True)
+            if attempt < attempts:
+                time.sleep(2 ** (attempt - 1))
+
+    raise RuntimeError(
+        f"failed to download a valid Cricsheet ZIP after {attempts} attempts"
+    ) from last_error
+
+
 def extract_snapshot(snapshot_dir: Path) -> Path:
     """Safely extract a downloaded Cricsheet ZIP into the snapshot directory."""
     manifests = list(snapshot_dir.glob("source_manifest.json"))
@@ -96,6 +149,8 @@ def extract_snapshot(snapshot_dir: Path) -> Path:
     expected_hash = manifest["sha256"]
     if sha256_file(archive_path) != expected_hash:
         raise ValueError("archive checksum does not match snapshot manifest")
+    if not zipfile.is_zipfile(archive_path):
+        raise ValueError("snapshot archive is not a valid ZIP file")
 
     extract_dir = snapshot_dir / "extracted"
     extract_dir.mkdir(exist_ok=False)

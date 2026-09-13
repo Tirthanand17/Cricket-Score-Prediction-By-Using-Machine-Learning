@@ -1,11 +1,11 @@
 import pandas as pd
 
-from cricket_predictor.modeling.split import chronological_split
+from cricket_predictor.modeling.split import chronological_split, split_tuning_calibration
 
 
-def test_chronological_split_keeps_matches_disjoint() -> None:
+def _sample_frame(days: int = 12) -> pd.DataFrame:
     rows = []
-    for day in range(1, 9):
+    for day in range(1, days + 1):
         for ball in (1, 2):
             rows.append(
                 {
@@ -15,7 +15,11 @@ def test_chronological_split_keeps_matches_disjoint() -> None:
                     "final_score": 150 + day,
                 }
             )
-    frame = pd.DataFrame(rows)
+    return pd.DataFrame(rows)
+
+
+def test_chronological_split_keeps_matches_disjoint() -> None:
+    frame = _sample_frame()
     split = chronological_split(frame, train_fraction=0.5, validation_fraction=0.25)
 
     train_ids = set(split.train["match_id"])
@@ -30,3 +34,17 @@ def test_chronological_split_keeps_matches_disjoint() -> None:
     assert validation_ids.isdisjoint(test_ids)
     assert split.train["date"].max() < split.validation["date"].min()
     assert split.validation["date"].max() < split.test["date"].min()
+
+
+def test_tuning_and_calibration_are_chronological_and_disjoint() -> None:
+    frame = _sample_frame(16)
+    split = chronological_split(frame, train_fraction=0.5, validation_fraction=0.375)
+    selection = split_tuning_calibration(split.validation, tuning_fraction=0.5)
+
+    tuning_ids = set(selection.tuning["match_id"])
+    calibration_ids = set(selection.calibration["match_id"])
+
+    assert tuning_ids
+    assert calibration_ids
+    assert tuning_ids.isdisjoint(calibration_ids)
+    assert selection.tuning["date"].max() < selection.calibration["date"].min()

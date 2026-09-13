@@ -1,4 +1,4 @@
-"""Chronological train/validation/test splitting at whole-date boundaries."""
+"""Chronological splitting at whole-date boundaries."""
 
 from __future__ import annotations
 
@@ -14,6 +14,13 @@ class ChronologicalSplit:
     test: pd.DataFrame
     train_end_date: pd.Timestamp
     validation_end_date: pd.Timestamp
+
+
+@dataclass(slots=True)
+class TuningCalibrationSplit:
+    tuning: pd.DataFrame
+    calibration: pd.DataFrame
+    tuning_end_date: pd.Timestamp
 
 
 def chronological_split(
@@ -60,6 +67,41 @@ def chronological_split(
         test=test,
         train_end_date=train_end,
         validation_end_date=validation_end,
+    )
+
+
+def split_tuning_calibration(
+    validation: pd.DataFrame,
+    *,
+    tuning_fraction: float = 0.60,
+) -> TuningCalibrationSplit:
+    """Chronologically split validation rows into model tuning and calibration sets."""
+    if not 0 < tuning_fraction < 1:
+        raise ValueError("tuning_fraction must be between 0 and 1")
+    if "date" not in validation or "match_id" not in validation:
+        raise ValueError("validation frame must contain date and match_id")
+
+    dated = validation.copy()
+    dated["date"] = pd.to_datetime(dated["date"], errors="raise").dt.normalize()
+    unique_dates = pd.Index(sorted(dated["date"].dropna().unique()))
+    if len(unique_dates) < 2:
+        raise ValueError("validation requires at least two distinct dates")
+
+    tuning_date_count = max(1, int(len(unique_dates) * tuning_fraction))
+    if tuning_date_count >= len(unique_dates):
+        tuning_date_count = len(unique_dates) - 1
+
+    tuning_end = pd.Timestamp(unique_dates[tuning_date_count - 1])
+    tuning = dated[dated["date"] <= tuning_end].copy()
+    calibration = dated[dated["date"] > tuning_end].copy()
+    _assert_disjoint_matches(tuning, calibration)
+
+    if tuning.empty or calibration.empty:
+        raise ValueError("tuning/calibration split produced an empty partition")
+    return TuningCalibrationSplit(
+        tuning=tuning,
+        calibration=calibration,
+        tuning_end_date=tuning_end,
     )
 
 

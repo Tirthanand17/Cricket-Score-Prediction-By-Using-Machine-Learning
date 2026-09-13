@@ -1,0 +1,81 @@
+name: t20-source-release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [benchmark/t20-source-release]
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: t20-source-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preserve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_RUN_ID: "34770361305"
+      SOURCE_ARTIFACT: t20-cricsheet-source-34770361305
+      EXPECTED_SHA256: 966b20e62138fe38e2112935080e29f6c48db3bb5fc15dc6c51cea61079c9391
+      RELEASE_TAG: dataset-t20-cricsheet-966b20e62138
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download captured immutable source artifact
+        run: |
+          mkdir -p source
+          gh run download "$SOURCE_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --name "$SOURCE_ARTIFACT" \
+            --dir source
+
+      - name: Verify captured archive and manifest
+        run: |
+          echo "$EXPECTED_SHA256  source/t20s_json.zip" | sha256sum -c -
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          manifest = json.loads(Path("source/source_manifest.json").read_text(encoding="utf-8"))
+          expected = os.environ["EXPECTED_SHA256"].lower()
+          actual = str(manifest.get("sha256", "")).lower()
+          if actual != expected:
+              raise SystemExit(f"manifest hash mismatch: expected {expected}, got {actual}")
+          if manifest.get("dataset") != "t20i":
+              raise SystemExit("manifest dataset must be t20i")
+          print(f"verified_manifest_sha256={actual}")
+          PY
+
+      - name: Create durable dataset release if needed
+        run: |
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release_exists=$RELEASE_TAG"
+          else
+            gh release create "$RELEASE_TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Locked Cricsheet T20 source 966b20e62138" \
+              --notes "Immutable research source captured on 2026-09-13. Cricsheet t20s_json.zip SHA-256: $EXPECTED_SHA256. This release is a dataset dependency for reproducible historical evaluation, not a model release."
+          fi
+
+      - name: Upload immutable source assets
+        run: |
+          gh release upload "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            source/t20s_json.zip \
+            source/source_manifest.json \
+            --clobber
+
+      - name: Verify release assets
+        run: |
+          gh release view "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --json tagName,assets,url

@@ -1,0 +1,84 @@
+{
+  "candidate_id": "t20-player-live-extra-trees-v1",
+  "status": "calibration-confirmed-final-holdout-unopened",
+  "dataset_sha256": "966b20e62138fe38e2112935080e29f6c48db3bb5fc15dc6c51cea61079c9391",
+  "feature_contract": [
+    "current_runs",
+    "current_wickets",
+    "wickets_in_hand",
+    "legal_balls",
+    "balls_remaining",
+    "progress_fraction",
+    "current_run_rate",
+    "projected_score_current_rr",
+    "runs_last_6",
+    "runs_last_12",
+    "runs_last_18",
+    "wickets_last_12",
+    "dot_rate_last_12",
+    "boundary_rate_last_12",
+    "phase_code",
+    "recent_run_rate_6",
+    "recent_run_rate_12",
+    "recent_run_rate_18",
+    "momentum_6_vs_current",
+    "momentum_12_vs_current",
+    "resource_index",
+    "wicket_pressure",
+    "batter_prior_strike_rate",
+    "batter_prior_boundary_rate",
+    "batter_prior_experience",
+    "non_striker_prior_strike_rate",
+    "non_striker_prior_boundary_rate",
+    "non_striker_prior_experience",
+    "bowler_prior_economy",
+    "bowler_prior_dot_rate",
+    "bowler_prior_wicket_rate",
+    "bowler_prior_experience"
+  ],
+  "point_model": {
+    "name": "extra_trees",
+    "params": {
+      "n_estimators": 400,
+      "min_samples_leaf": 2,
+      "max_features": 0.85,
+      "bootstrap": false,
+      "random_state": 43
+    }
+  },
+  "training": {
+    "target": "remaining_runs",
+    "half_life_days": 730.0,
+    "fit_partitions": ["train", "tuning"],
+    "model_selection_after_lock": false
+  },
+  "uncertainty": {
+    "quantiles": [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95],
+    "model": "xgboost_quantile",
+    "params": {
+      "n_estimators": 650,
+      "learning_rate": 0.03,
+      "max_depth": 7,
+      "min_child_weight": 5,
+      "subsample": 0.88,
+      "colsample_bytree": 0.90,
+      "reg_alpha": 0.08,
+      "reg_lambda": 1.8,
+      "random_state": 42,
+      "tree_method": "hist"
+    },
+    "conformal_calibration_partition": "calibration"
+  },
+  "serving": {
+    "historical_team_venue_context_required": false,
+    "player_context_required": true,
+    "player_context_policy": "strictly-before-match-date and refreshed for each match date",
+    "required_player_fields": ["match_date", "batter_id", "non_striker_id", "bowler_id"]
+  },
+  "final_evaluation": {
+    "partition": "hidden-final-test",
+    "matches": 1142,
+    "exposure_policy": "one-shot after artifact, context-refresh protocol, and tests are frozen",
+    "metric_definition_locked": true
+  }
+}

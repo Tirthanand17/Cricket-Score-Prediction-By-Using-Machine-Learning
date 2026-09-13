@@ -5,6 +5,10 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from cricket_predictor.features.derived import (
+    T20_DERIVED_FEATURES,
+    add_t20_derived_features,
+)
 from cricket_predictor.features.history import (
     HISTORICAL_NUMERIC_FEATURES,
     build_first_innings_historical_priors,
@@ -28,7 +32,11 @@ T20_STATE_FEATURES = [
     "phase_code",
 ]
 
-T20_NUMERIC_FEATURES = [*T20_STATE_FEATURES, *HISTORICAL_NUMERIC_FEATURES]
+T20_NUMERIC_FEATURES = [
+    *T20_STATE_FEATURES,
+    *HISTORICAL_NUMERIC_FEATURES,
+    *T20_DERIVED_FEATURES,
+]
 
 T20_CONTEXT_COLUMNS = [
     "match_id",
@@ -82,8 +90,6 @@ def build_t20_first_innings_features(
     first_innings = first_innings[first_innings["scheduled_balls"].notna()]
 
     if require_known_full_length:
-        # A non-all-out innings shorter than its scheduled length is usually reduced,
-        # interrupted, or otherwise not safe to model until the revised limit is known.
         first_innings = first_innings[
             (first_innings["legal_balls"] >= first_innings["scheduled_balls"])
             | (first_innings["final_wickets"] >= 10)
@@ -165,8 +171,9 @@ def build_t20_first_innings_features(
     historical = build_first_innings_historical_priors(matches=matches, innings=innings)
     historical = historical.drop(columns=["date"])
     frame = frame.merge(historical, on="match_id", how="left", validate="many_to_one")
+    frame = add_t20_derived_features(frame)
 
-    # A terminal state makes the final score already known and would inflate metrics.
+    # Terminal states make the final score known and would inflate evaluation metrics.
     frame = frame[(frame["balls_remaining"] > 0) & (frame["current_wickets"] < 10)].copy()
     frame["date"] = pd.to_datetime(frame["date"], errors="raise")
     frame["final_score"] = frame["final_score"].astype(float)

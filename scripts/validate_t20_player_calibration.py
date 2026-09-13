@@ -11,9 +11,12 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import ExtraTreesRegressor
 
-from cricket_predictor.features.derived import T20_LIVE_DERIVED_FEATURES
 from cricket_predictor.features.player_history import PLAYER_NUMERIC_FEATURES
-from cricket_predictor.features.t20 import T20_STATE_FEATURES, build_t20_first_innings_features
+from cricket_predictor.features.t20 import (
+    T20_PLAYER_LIVE_FEATURES,
+    T20_STATE_FEATURES,
+    build_t20_first_innings_features,
+)
 from cricket_predictor.modeling.ensemble import build_training_sample_weights
 from cricket_predictor.modeling.evaluate import (
     checkpoint_metrics,
@@ -25,11 +28,7 @@ from cricket_predictor.validation.data_quality import validate_normalized_frames
 
 CANDIDATES = {
     "player": [*T20_STATE_FEATURES, *PLAYER_NUMERIC_FEATURES],
-    "player_live": [
-        *T20_STATE_FEATURES,
-        *T20_LIVE_DERIVED_FEATURES,
-        *PLAYER_NUMERIC_FEATURES,
-    ],
+    "player_live": list(T20_PLAYER_LIVE_FEATURES),
 }
 
 

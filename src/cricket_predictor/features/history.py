@@ -21,15 +21,20 @@ def build_first_innings_historical_priors(
     matches: pd.DataFrame,
     innings: pd.DataFrame,
     prior_strength: float = 8.0,
+    cold_start_score: float = 160.0,
 ) -> pd.DataFrame:
     """Build priors for each first innings using only matches on earlier dates.
 
     Daily aggregation is deliberate: when start times are unavailable, matches on
     the same date must not leak information into each other. Entity means are
     shrunk toward the global historical mean to reduce small-sample instability.
+    The fixed cold-start value is configuration, not a statistic computed from
+    future matches.
     """
     if prior_strength < 0:
         raise ValueError("prior_strength cannot be negative")
+    if cold_start_score <= 0:
+        raise ValueError("cold_start_score must be positive")
 
     required_match = {"match_id", "date", "format", "venue"}
     required_innings = {
@@ -49,14 +54,14 @@ def build_first_innings_historical_priors(
     match_meta["date"] = pd.to_datetime(match_meta["date"], errors="raise").dt.normalize()
 
     first = innings[innings["innings_no"] == 1].copy()
-    first = first[~first["super_over"].fillna(False) & ~first["forfeited"].fillna(False)]
+    first = first[
+        ~first["super_over"].fillna(False) & ~first["forfeited"].fillna(False)
+    ]
     first = first.merge(match_meta, on="match_id", how="inner", validate="many_to_one")
     first["final_runs"] = first["final_runs"].astype(float)
 
     if first.empty:
-        return pd.DataFrame(
-            columns=["match_id", "date", *HISTORICAL_NUMERIC_FEATURES]
-        )
+        return pd.DataFrame(columns=["match_id", "date", *HISTORICAL_NUMERIC_FEATURES])
 
     global_daily = (
         first.groupby("date", as_index=False)["final_runs"]
@@ -66,11 +71,10 @@ def build_first_innings_historical_priors(
     )
     global_daily["prior_sum"] = global_daily["sum"].cumsum().shift(1, fill_value=0.0)
     global_daily["prior_count"] = global_daily["count"].cumsum().shift(1, fill_value=0)
-    overall_fallback = float(first["final_runs"].mean())
     global_daily["global_prior_score"] = np.where(
         global_daily["prior_count"] > 0,
         global_daily["prior_sum"] / global_daily["prior_count"],
-        overall_fallback,
+        float(cold_start_score),
     )
     global_by_date = global_daily[["date", "global_prior_score"]]
 
@@ -191,14 +195,13 @@ def _shrunk_mean(
     global_prior: pd.Series,
     prior_strength: float,
 ) -> pd.Series:
-    denominator = prior_count.astype(float) + prior_strength
+    count = prior_count.astype(float)
     if prior_strength == 0:
-        return np.where(
-            prior_count > 0,
-            prior_sum / prior_count,
-            global_prior,
-        )
-    return (prior_sum + global_prior * prior_strength) / denominator
+        result = global_prior.astype(float).copy()
+        seen = count > 0
+        result.loc[seen] = prior_sum.loc[seen] / count.loc[seen]
+        return result
+    return (prior_sum + global_prior * prior_strength) / (count + prior_strength)
 
 
 def _require_columns(frame: pd.DataFrame, columns: set[str], name: str) -> None:

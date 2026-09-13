@@ -43,16 +43,27 @@ def download_snapshot(
     dataset: str,
     output_root: Path,
     snapshot_id: str | None = None,
+    expected_sha256: str | None = None,
 ) -> Path:
     """Download one immutable official Cricsheet archive and write a manifest.
 
     A download is accepted only after it is verified as a readable ZIP archive.
+    When ``expected_sha256`` is supplied, the downloaded archive must also match
+    that exact digest. This lets final research runs fail closed if Cricsheet
+    silently revises the upstream archive.
+
     Transient HTTP/challenge/error responses are retried before the snapshot is
     failed. Returns the newly created snapshot directory. Existing snapshot
     directories are never overwritten.
     """
     if dataset not in CRICSHEET_ARCHIVES:
         raise ValueError(f"unsupported Cricsheet dataset: {dataset}")
+    if expected_sha256 is not None:
+        expected_sha256 = expected_sha256.strip().lower()
+        if len(expected_sha256) != 64 or any(
+            char not in "0123456789abcdef" for char in expected_sha256
+        ):
+            raise ValueError("expected_sha256 must be a 64-character hexadecimal digest")
 
     snapshot_id = snapshot_id or datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     snapshot_dir = output_root / dataset / snapshot_id
@@ -68,6 +79,12 @@ def download_snapshot(
             destination=archive_path,
             partial_path=partial_path,
         )
+        actual_sha256 = sha256_file(archive_path)
+        if expected_sha256 is not None and actual_sha256 != expected_sha256:
+            raise ValueError(
+                "Cricsheet archive SHA-256 mismatch: "
+                f"expected {expected_sha256}, got {actual_sha256}"
+            )
     except Exception:
         shutil.rmtree(snapshot_dir, ignore_errors=True)
         raise
@@ -78,7 +95,8 @@ def download_snapshot(
         "source_url": url,
         "retrieved_at_utc": datetime.now(UTC).isoformat(),
         "archive": archive_path.name,
-        "sha256": sha256_file(archive_path),
+        "sha256": actual_sha256,
+        "sha256_locked": expected_sha256 is not None,
         "parser_contract": "cricsheet-json-v1",
     }
     (snapshot_dir / "source_manifest.json").write_text(

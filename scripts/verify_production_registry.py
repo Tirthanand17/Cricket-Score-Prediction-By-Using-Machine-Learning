@@ -49,14 +49,26 @@ def main() -> None:
     test = _load(args.test_result)
 
     t20_record = registry.record_for("T20")
-    _require_equal("T20 feature count", t20_record.feature_count, t20["frozen_model"]["feature_count"])
-    _require_equal("T20 model version", t20_record.model["version"], t20["frozen_model"]["model_version"])
+    _require_equal(
+        "T20 feature count",
+        t20_record.feature_count,
+        t20["frozen_model"]["feature_count"],
+    )
+    _require_equal(
+        "T20 model version",
+        t20_record.model["version"],
+        t20["frozen_model"]["model_version"],
+    )
     _require_equal(
         "T20 portable manifest",
         t20_record.model["portable_manifest_sha256"],
         t20["frozen_model"]["portable_manifest_sha256"],
     )
-    _require_equal("T20 workflow run", t20_record.evidence["workflow_run_id"], t20["workflow_run_id"])
+    _require_equal(
+        "T20 workflow run",
+        t20_record.evidence["workflow_run_id"],
+        t20["workflow_run_id"],
+    )
     _require_equal(
         "T20 artifact id",
         t20_record.evidence["artifact_id"],
@@ -76,11 +88,18 @@ def main() -> None:
         raise ValueError("T20 registry records target misses but evidence has none")
     if t20["serving_parity"]["status"] != "passed":
         raise ValueError("T20 serving parity no longer passes")
-    if t20["governance"]["same_1142_match_holdout_may_be_reused_for_model_selection"] is not False:
+    reuse_allowed = t20["governance"][
+        "same_1142_match_holdout_may_be_reused_for_model_selection"
+    ]
+    if reuse_allowed is not False:
         raise ValueError("T20 spent-holdout governance drifted")
 
     odi_record = registry.record_for("ODI")
-    _require_equal("ODI feature count", odi_record.feature_count, odi["frozen_design"]["feature_count"])
+    _require_equal(
+        "ODI feature count",
+        odi_record.feature_count,
+        odi["frozen_design"]["feature_count"],
+    )
     _require_equal(
         "ODI model family",
         odi_record.model["family"],
@@ -91,8 +110,16 @@ def main() -> None:
         odi_record.model["feature_contract"],
         odi["frozen_design"]["feature_contract"],
     )
-    _require_equal("ODI workflow run", odi_record.evidence["workflow_run_id"], odi["evidence"]["workflow_run_id"])
-    _require_equal("ODI artifact id", odi_record.evidence["artifact_id"], odi["evidence"]["artifact_id"])
+    _require_equal(
+        "ODI workflow run",
+        odi_record.evidence["workflow_run_id"],
+        odi["evidence"]["workflow_run_id"],
+    )
+    _require_equal(
+        "ODI artifact id",
+        odi_record.evidence["artifact_id"],
+        odi["evidence"]["artifact_id"],
+    )
     _require_equal(
         "ODI artifact digest",
         odi_record.evidence["artifact_digest"],
@@ -120,7 +147,11 @@ def main() -> None:
         test_record.evidence["workflow_run_id"],
         test["workflow"]["run_id"],
     )
-    _require_equal("Test artifact id", test_record.evidence["artifact_id"], test["evidence_artifact"]["artifact_id"])
+    _require_equal(
+        "Test artifact id",
+        test_record.evidence["artifact_id"],
+        test["evidence_artifact"]["artifact_id"],
+    )
     _require_equal(
         "Test artifact digest",
         test_record.evidence["artifact_digest"],

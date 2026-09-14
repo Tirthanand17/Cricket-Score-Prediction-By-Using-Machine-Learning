@@ -14,7 +14,7 @@
     "serving_status": "existing_bundle_and_api",
     "artifact_env": "T20_MODEL_PATH",
     "endpoint": "/v1/predict/t20/innings-total",
-    "integration_status": "preserved_backward_compatible"
+    "integration_status": "complete_preserved_backward_compatible"
   },
   "ODI": {
     "research_status": "validated_final_holdout_consumed",
@@ -49,17 +49,32 @@
       "context_sha256": "4538544935f18aea85d6a1cf4222a548618434f21987787f6ecd83bb26028e4d"
     },
     "forbidden_shortcut": "do not serve the 22-feature baseline as if it were the validated 31-feature model",
-    "integration_status": "complete_pending_full_branch_ci"
+    "integration_status": "complete"
   },
   "TEST": {
     "research_status": "validated_final_holdout_consumed",
     "validated_point_model": "extra_trees",
     "validated_feature_count": 20,
-    "serving_status": "integration_pending",
-    "artifact_env_reserved": "TEST_MODEL_PATH",
+    "serving_status": "deployable_bundle_context_and_api_implemented",
+    "artifact_env": ["TEST_MODEL_PATH", "TEST_CONTEXT_PATH"],
+    "endpoint": "/v1/predict/test/innings-total",
     "checkpoint_policy": [20, 40, 60, 80, 100],
-    "forbidden_shortcut": "do not invent fixed innings length, balls remaining or declaration-as-input features",
-    "next_action": "derive and freeze the exact 20-feature checkpoint-aware live contract, then implement a deployable Test bundle without reusing the spent final holdout"
+    "uncertainty_policy": "point predictions and frozen calibrated 50/80/90 intervals are served only at exact validated 20/40/60/80/100-over checkpoints",
+    "history_policy": "serving context uses completed Test first innings only from strictly earlier start dates; same-date and future history are excluded",
+    "production_evidence": {
+      "record": "reports/test_production_artifact_record.json",
+      "workflow_run_id": 34824609947,
+      "artifact_id": 10340290384,
+      "artifact_digest": "sha256:218fae71ea83d9ca0300fc659854b0e097da17515608ae0a917540afbc37f201",
+      "model_version": "test-extra-trees-frozen-v1",
+      "preserved_point_model_sha256": "30676acdb508186eca81cc645ba5a5d307018e68c17e0f1532bdc5923b9c2206",
+      "production_bundle_sha256": "3309c0014572ac0002de503ffeb330953e38d6888af95346bfc2cbd753fa7171",
+      "context_before": "2026-09-14",
+      "context_sha256": "a347385ae84b9d9d04632a0d61a279c6199ac5368cbf51ba28d17ea0da00856d"
+    },
+    "forbidden_shortcut": "do not invent fixed innings length, balls remaining, declaration-as-input features or predictions between unvalidated checkpoints",
+    "integration_status": "complete"
   },
-  "next_phase": "TEST_SERVING_INTEGRATION"
+  "next_phase": "UNIFIED_THREE_FORMAT_DEPLOYMENT_AND_DASHBOARD",
+  "next_action": "Unify T20, ODI and Test runtime configuration, format routing, production health/readiness reporting and dashboard/API consumption while preserving each format's frozen serving contract."
 }

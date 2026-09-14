@@ -1,6 +1,7 @@
 """Validated request/response contracts shared by model and API layers."""
 
 from datetime import date
+from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -171,6 +172,25 @@ class TestPredictionRequest(BaseModel):
         if self.wickets_last_60 > self.wickets:
             raise ValueError("wickets_last_60 cannot exceed current wickets")
         return self
+
+
+class UnifiedPredictionRequest(BaseModel):
+    """Format-aware envelope that preserves each format's existing state schema."""
+
+    format: CricketFormat
+    state: dict[str, Any]
+
+    @model_validator(mode="after")
+    def validate_format_consistency(self) -> "UnifiedPredictionRequest":
+        embedded = self.state.get("format")
+        if embedded is not None and CricketFormat(embedded) != self.format:
+            raise ValueError("state.format must match the top-level format")
+        return self
+
+    def format_payload(self) -> dict[str, Any]:
+        payload = dict(self.state)
+        payload["format"] = self.format
+        return payload
 
 
 class PredictionInterval(BaseModel):

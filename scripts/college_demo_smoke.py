@@ -36,6 +36,75 @@ def context_date(readiness: dict[str, Any], format_name: str) -> str:
     return str(value)
 
 
+def build_t20_state(match_date: str) -> dict[str, Any]:
+    """Representative 18-over T20 state for the live classroom smoke test."""
+    return {
+        "runs": 158,
+        "wickets": 5,
+        "legal_balls": 108,
+        "balls_per_over": 6,
+        "batting_team": "College Demo XI",
+        "bowling_team": "College Demo Bowling XI",
+        "venue": "College Demo Ground",
+        "scheduled_overs": 20,
+        "runs_last_6": 10,
+        "runs_last_12": 20,
+        "runs_last_18": 31,
+        "wickets_last_12": 1,
+        "dot_rate_last_12": 0.33,
+        "boundary_rate_last_12": 0.17,
+        "match_date": match_date,
+        "batter_id": "college-demo-batter",
+        "non_striker_id": "college-demo-nonstriker",
+        "bowler_id": "college-demo-bowler",
+    }
+
+
+def build_odi_state(match_date: str) -> dict[str, Any]:
+    """Representative 45-over ODI state for the live classroom smoke test."""
+    return {
+        "runs": 252,
+        "wickets": 6,
+        "legal_balls": 270,
+        "balls_per_over": 6,
+        "batting_team": "College Demo ODI XI",
+        "bowling_team": "College Demo ODI Bowling XI",
+        "venue": "College Demo Ground",
+        "scheduled_overs": 50,
+        "runs_last_12": 14,
+        "runs_last_30": 34,
+        "runs_last_60": 68,
+        "wickets_last_30": 1,
+        "dot_rate_last_30": 0.33,
+        "boundary_rate_last_30": 0.13,
+        "match_date": match_date,
+        "batter_name": "Demo Batter",
+        "non_striker_name": "Demo Non-Striker",
+        "bowler_name": "Demo Bowler",
+    }
+
+
+def build_test_state(match_date: str) -> dict[str, Any]:
+    """Representative 100-over Test state for the live classroom smoke test."""
+    return {
+        "runs": 330,
+        "wickets": 7,
+        "legal_balls": 600,
+        "balls_per_over": 6,
+        "batting_team": "College Demo Test XI",
+        "bowling_team": "College Demo Test Bowling XI",
+        "venue": "College Demo Ground",
+        "runs_last_12": 8,
+        "runs_last_30": 20,
+        "runs_last_60": 40,
+        "wickets_last_30": 1,
+        "wickets_last_60": 2,
+        "dot_rate_last_30": 0.50,
+        "boundary_rate_last_30": 0.10,
+        "match_date": match_date,
+    }
+
+
 def print_prediction(label: str, result: dict[str, Any]) -> None:
     point = float(result["point_prediction"])
     interval = result.get("interval_90")
@@ -74,84 +143,21 @@ def main() -> int:
         # evidence at this checkpoint: MAE 5.75, 99.34% within ±20 runs.
         t20 = post_json(
             "/v1/predict/innings-total",
-            {
-                "format": "T20",
-                "state": {
-                    "runs": 158,
-                    "wickets": 5,
-                    "legal_balls": 108,
-                    "balls_per_over": 6,
-                    "batting_team": "College Demo XI",
-                    "bowling_team": "College Demo Bowling XI",
-                    "venue": "College Demo Ground",
-                    "scheduled_overs": 20,
-                    "runs_last_6": 10,
-                    "runs_last_12": 20,
-                    "runs_last_18": 31,
-                    "wickets_last_12": 1,
-                    "dot_rate_last_12": 0.33,
-                    "boundary_rate_last_12": 0.17,
-                    "match_date": t20_date,
-                    "batter_id": "college-demo-batter",
-                    "non_striker_id": "college-demo-nonstriker",
-                    "bowler_id": "college-demo-bowler",
-                },
-            },
+            {"format": "T20", "state": build_t20_state(t20_date)},
         )
         print_prediction("T20 live prediction · after 18 overs", t20)
         print("  historical checkpoint evidence: MAE 5.75; 99.34% within ±20")
 
         odi = post_json(
             "/v1/predict/innings-total",
-            {
-                "format": "ODI",
-                "state": {
-                    "runs": 252,
-                    "wickets": 6,
-                    "legal_balls": 270,
-                    "balls_per_over": 6,
-                    "batting_team": "College Demo ODI XI",
-                    "bowling_team": "College Demo ODI Bowling XI",
-                    "venue": "College Demo Ground",
-                    "scheduled_overs": 50,
-                    "runs_last_12": 14,
-                    "runs_last_30": 34,
-                    "runs_last_60": 68,
-                    "wickets_last_30": 1,
-                    "dot_rate_last_30": 0.33,
-                    "boundary_rate_last_30": 0.13,
-                    "match_date": odi_date,
-                    "batter_name": "Demo Batter",
-                    "non_striker_name": "Demo Non-Striker",
-                    "bowler_name": "Demo Bowler",
-                },
-            },
+            {"format": "ODI", "state": build_odi_state(odi_date)},
         )
         print_prediction("ODI live prediction · after 45 overs", odi)
         print("  historical checkpoint evidence: MAE 10.82; 96.20% within ±30")
 
         test = post_json(
             "/v1/predict/innings-total",
-            {
-                "format": "TEST",
-                "state": {
-                    "runs": 330,
-                    "wickets": 7,
-                    "legal_balls": 600,
-                    "balls_per_over": 6,
-                    "batting_team": "College Demo Test XI",
-                    "bowling_team": "College Demo Test Bowling XI",
-                    "venue": "College Demo Ground",
-                    "runs_last_12": 8,
-                    "runs_last_30": 20,
-                    "runs_last_60": 40,
-                    "wickets_last_30": 1,
-                    "wickets_last_60": 2,
-                    "dot_rate_last_30": 0.50,
-                    "boundary_rate_last_30": 0.10,
-                    "match_date": test_date,
-                },
-            },
+            {"format": "TEST", "state": build_test_state(test_date)},
         )
         print_prediction("Test live prediction · after 100 overs", test)
         print("  historical checkpoint evidence: MAE 46.08 on the final holdout")

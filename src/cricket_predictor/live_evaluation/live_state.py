@@ -28,6 +28,8 @@ class NormalizedLiveInningsSnapshot(BaseModel):
     provider_fixture_id: str = Field(min_length=1, max_length=128)
     format: CricketFormat
     match_date: date
+    innings_no: Literal[1] = 1
+    observed_live: bool = True
     batting_team: str = Field(min_length=1, max_length=100)
     bowling_team: str = Field(min_length=1, max_length=100)
     venue: str | None = Field(default=None, max_length=200)
@@ -49,6 +51,11 @@ class NormalizedLiveInningsSnapshot(BaseModel):
 
     @model_validator(mode="after")
     def validate_snapshot(self) -> NormalizedLiveInningsSnapshot:
+        if not self.observed_live:
+            raise ValueError(
+                "prospective capture requires a state observed while the first innings "
+                "was still live"
+            )
         sequences = [item.sequence for item in self.deliveries]
         if sequences != sorted(sequences) or len(sequences) != len(set(sequences)):
             raise ValueError("deliveries must have unique ascending sequence values")

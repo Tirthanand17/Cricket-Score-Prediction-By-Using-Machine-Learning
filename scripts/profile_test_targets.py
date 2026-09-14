@@ -12,10 +12,13 @@ import pandas as pd
 
 CHECKPOINT_OVERS = (20, 40, 60, 80, 100)
 MODEL_TERMINATIONS = ("all_out", "declared")
+TERMINATIONS = ("all_out", "declared", "forfeited", "other")
 
 
-def _quantiles(series: pd.Series) -> dict[str, float]:
+def _quantiles(series: pd.Series) -> dict[str, float | None]:
     values = pd.to_numeric(series, errors="raise").astype(float)
+    if values.empty:
+        return {key: None for key in ("mean", "p10", "p25", "p50", "p75", "p90")}
     return {
         "mean": float(values.mean()),
         "p10": float(values.quantile(0.10)),
@@ -104,6 +107,7 @@ def build_target_profile(
     )
 
     def summarize(group: pd.DataFrame) -> dict[str, Any]:
+        size = len(group)
         termination = group["termination"].value_counts().to_dict()
         checkpoints: dict[str, Any] = {}
         for overs in CHECKPOINT_OVERS:
@@ -112,19 +116,16 @@ def build_target_profile(
             active_after = int((group["legal_balls"] > balls).sum())
             checkpoints[str(overs)] = {
                 "reached_checkpoint_matches": reached,
-                "reached_checkpoint_fraction": float(reached / len(group)),
+                "reached_checkpoint_fraction": float(reached / size) if size else 0.0,
                 "active_after_checkpoint_matches": active_after,
-                "active_after_checkpoint_fraction": float(active_after / len(group)),
+                "active_after_checkpoint_fraction": float(active_after / size) if size else 0.0,
             }
         return {
-            "matches": int(len(group)),
-            "termination_counts": {
-                key: int(termination.get(key, 0))
-                for key in ("all_out", "declared", "forfeited", "other")
-            },
+            "matches": int(size),
+            "termination_counts": {key: int(termination.get(key, 0)) for key in TERMINATIONS},
             "termination_rates": {
-                key: float(termination.get(key, 0) / len(group))
-                for key in ("all_out", "declared", "forfeited", "other")
+                key: float(termination.get(key, 0) / size) if size else 0.0
+                for key in TERMINATIONS
             },
             "final_runs": _quantiles(group["final_runs"]),
             "legal_balls": _quantiles(group["legal_balls"]),

@@ -1,0 +1,46 @@
+{
+  "protocol": "test-calibration-policy-v1",
+  "created_after_point_model_selection": true,
+  "created_before_calibration_residual_inspection": true,
+  "created_before_final_holdout_open": true,
+  "point_model_lock_protocol": "test-point-model-lock-v1",
+  "target_design_protocol": "test-target-design-v1",
+  "split_protocol": "test-chronological-split-v1",
+  "calibration_split": {
+    "method": "chronological whole-match split with same-start-date grouping",
+    "fit_fraction": 0.60,
+    "boundary_inputs": ["match_id", "date"],
+    "target_values_used_to_choose_boundary": false
+  },
+  "interval_calibration": {
+    "method": "checkpoint-specific symmetric finite-sample split conformal",
+    "interval_levels": [50, 80, 90],
+    "minimum_fit_examples_per_checkpoint": 20,
+    "lower_bound_policy": "max(current_runs, point_prediction - correction)",
+    "upper_bound_policy": "point_prediction + correction",
+    "finite_sample_quantile": "ceil((n + 1) * coverage) / n with higher quantile"
+  },
+  "calibration_check": {
+    "minimum_check_examples_per_checkpoint": 10,
+    "point_macro_checkpoint_mae_max_relative_to_tuning": 1.35,
+    "coverage_90_macro_min": 0.80,
+    "coverage_90_each_checkpoint_min": 0.70,
+    "require_nested_intervals": true,
+    "interval_width_is_reported_not_tuned": true,
+    "terminal_reason_metrics_are_diagnostic_not_model_selection_inputs": true
+  },
+  "rationale": {
+    "fit_fraction": "A 60/40 split preserves a meaningful chronological calibration-check set while leaving enough fit examples at the sparse 100-over checkpoint.",
+    "minimum_fit_examples": "The pre-final calibration partition has only 38 available rows at 100 overs, so the ODI minimum of 60 is impossible. Twenty is preregistered as a fail-closed minimum before residuals are inspected.",
+    "coverage_thresholds": "Coverage thresholds are deliberately below nominal 90 percent because the late-checkpoint calibration-check sample is small; they detect material undercoverage without pretending small-sample coverage can equal 90 percent exactly.",
+    "point_stability": "The calibration-check macro MAE may be at most 35 percent worse than the already-frozen tuning macro MAE; calibration cannot be used to alter the point model if this fails."
+  },
+  "governance": {
+    "calibration_may_select_point_model": false,
+    "calibration_may_retune_point_model": false,
+    "calibration_may_add_or_remove_features": false,
+    "calibration_may_change_target_or_checkpoints": false,
+    "failed_readiness_may_open_final_holdout": false,
+    "final_holdout_requires_separate_preregistration": true
+  }
+}

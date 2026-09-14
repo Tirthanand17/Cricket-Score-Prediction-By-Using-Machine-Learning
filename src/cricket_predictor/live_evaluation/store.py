@@ -6,9 +6,10 @@ import hashlib
 import json
 import sqlite3
 import uuid
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 from cricket_predictor.live_evaluation.metrics import summarize_resolved_predictions
 
@@ -67,7 +68,9 @@ def sha256_json(payload: object) -> str:
     return hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()
 
 
-def _interval_values(response: Mapping[str, Any], level: int) -> tuple[float | None, float | None]:
+def _interval_values(
+    response: Mapping[str, Any], level: int
+) -> tuple[float | None, float | None]:
     interval = response.get(f"interval_{level}")
     if not isinstance(interval, Mapping):
         return None, None

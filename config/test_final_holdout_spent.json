@@ -1,0 +1,16 @@
+{
+  "protocol": "test-final-holdout-spent-v1",
+  "spent": true,
+  "spent_by_workflow_run_id": 34818175026,
+  "spent_by_head_sha": "91d9a5497c96346ae32874a5aa003ce32e0bb6e7",
+  "spent_period": {
+    "date_start": "2024-08-21",
+    "date_end": "2026-08-27",
+    "source_matches": 91
+  },
+  "result_record": "reports/test_final_result_record.json",
+  "evidence_artifact_id": 10336759166,
+  "reuse_for_model_selection_or_tuning_allowed": false,
+  "repeat_claim_as_unseen_holdout_allowed": false,
+  "future_model_revision_requires_new_unseen_evaluation_data": true
+}

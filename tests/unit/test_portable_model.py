@@ -86,8 +86,13 @@ def test_portable_round_trip_preserves_predictions(tmp_path: Path) -> None:
     assert manifest_path.name == "manifest.json"
 
     manifest = verify_t20_portable_bundle(tmp_path / "portable")
+    assert manifest["format_version"] == 2
     assert manifest["model_version"] == "portable-test-v1"
     assert manifest["package_bytes"] > 0
+    point = manifest["point_models"]["extra_trees"]
+    assert point["serializer"] == "joblib-tree-shards"
+    assert point["n_estimators"] == 4
+    assert len(point["trees"]) == 4
 
     loaded = load_t20_portable_bundle(tmp_path / "portable")
     actual = predict_t20(loaded, _prediction_frame())
@@ -112,8 +117,9 @@ def test_portable_verification_detects_tampering(tmp_path: Path) -> None:
     root = tmp_path / "portable"
     save_t20_portable_bundle(_tiny_bundle(), root)
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
-    point_path = root / manifest["point_models"]["extra_trees"]["path"]
-    point_path.write_bytes(point_path.read_bytes() + b"tamper")
+    tree_record = manifest["point_models"]["extra_trees"]["trees"][0]
+    tree_path = root / tree_record["path"]
+    tree_path.write_bytes(tree_path.read_bytes() + b"tamper")
 
     with pytest.raises(ValueError, match="size mismatch"):
         verify_t20_portable_bundle(root)

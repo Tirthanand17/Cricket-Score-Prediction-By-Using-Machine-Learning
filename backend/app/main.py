@@ -9,10 +9,21 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 
-from cricket_predictor.domain.schemas import InningsTotalPrediction, T20PredictionRequest
+from cricket_predictor.domain.schemas import (
+    InningsTotalPrediction,
+    ODIInningsTotalPrediction,
+    ODIPredictionRequest,
+    T20PredictionRequest,
+)
+from cricket_predictor.features.odi_context_store import (
+    ODIServingContextStore,
+    load_odi_serving_context_store,
+)
 from cricket_predictor.features.player_context_io import load_t20_player_context_store
+from cricket_predictor.modeling.odi_serving import ODIModelBundle, load_odi_bundle
 from cricket_predictor.modeling.t20 import T20ModelBundle, load_t20_bundle
 from cricket_predictor.service.model_registry import production_model_registry
+from cricket_predictor.service.odi_predictor import predict_live_odi
 from cricket_predictor.service.predictor import (
     PredictionInputError,
     model_requires_historical_context,
@@ -22,7 +33,7 @@ from cricket_predictor.service.predictor import (
 
 app = FastAPI(
     title="Cricket Score Prediction API",
-    version="0.2.0",
+    version="0.3.0",
     description="Format-aware cricket innings score forecasting service.",
 )
 
@@ -75,6 +86,34 @@ def load_configured_t20_model() -> T20ModelBundle:
     return bundle
 
 
+@lru_cache(maxsize=1)
+def load_configured_odi_model() -> ODIModelBundle:
+    configured = os.getenv("ODI_MODEL_PATH")
+    if not configured:
+        raise RuntimeError("ODI_MODEL_PATH is not configured")
+    model_path = Path(configured)
+    if not model_path.is_file():
+        raise RuntimeError(f"configured ODI model does not exist: {model_path}")
+    try:
+        return load_odi_bundle(model_path)
+    except (OSError, TypeError, ValueError) as exc:
+        raise RuntimeError(f"failed to load ODI model: {model_path}") from exc
+
+
+@lru_cache(maxsize=1)
+def load_configured_odi_context() -> ODIServingContextStore:
+    configured = os.getenv("ODI_CONTEXT_PATH")
+    if not configured:
+        raise RuntimeError("ODI_CONTEXT_PATH is not configured")
+    context_path = Path(configured)
+    if not context_path.is_file():
+        raise RuntimeError(f"configured ODI context does not exist: {context_path}")
+    try:
+        return load_odi_serving_context_store(context_path)
+    except (OSError, TypeError, ValueError) as exc:
+        raise RuntimeError(f"failed to load ODI context: {context_path}") from exc
+
+
 @app.get("/health", tags=["system"])
 def health() -> dict[str, str]:
     return {"status": "ok", "service": "cricket-score-prediction"}
@@ -95,6 +134,7 @@ def model_registry() -> dict[str, object]:
 
 @app.get("/v1/models/current", tags=["models"])
 def current_model() -> dict[str, str | bool]:
+    """Backward-compatible T20 current-model endpoint."""
     try:
         bundle = load_configured_t20_model()
     except RuntimeError as exc:
@@ -118,6 +158,25 @@ def current_model() -> dict[str, str | bool]:
     return response
 
 
+@app.get("/v1/models/odi/current", tags=["models"])
+def current_odi_model() -> dict[str, str | bool]:
+    try:
+        bundle = load_configured_odi_model()
+        context = load_configured_odi_context()
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    return {
+        "format": "ODI",
+        "model_version": bundle.version,
+        "feature_count": str(len(bundle.features)),
+        "context_before": context.before_date,
+        "checkpoint_only_intervals": True,
+    }
+
+
 @app.post(
     "/v1/predict/t20/innings-total",
     response_model=InningsTotalPrediction,
@@ -127,6 +186,28 @@ def predict_t20_total(request: T20PredictionRequest) -> InningsTotalPrediction:
     try:
         bundle = load_configured_t20_model()
         return predict_live_t20(request, bundle)
+    except PredictionInputError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+
+
+@app.post(
+    "/v1/predict/odi/innings-total",
+    response_model=ODIInningsTotalPrediction,
+    tags=["predictions"],
+)
+def predict_odi_total(request: ODIPredictionRequest) -> ODIInningsTotalPrediction:
+    try:
+        bundle = load_configured_odi_model()
+        context = load_configured_odi_context()
+        return predict_live_odi(request, bundle, context)
     except PredictionInputError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

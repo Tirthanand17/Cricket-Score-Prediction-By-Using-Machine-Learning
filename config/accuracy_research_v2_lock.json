@@ -1,0 +1,70 @@
+{
+  "protocol": "accuracy-research-v2-governance-lock-v1",
+  "purpose": "college and academic cricket innings score prediction accuracy research",
+  "created_from_main_sha": "97766d9ea076ab827a5d7849909ca44f8dffac4e",
+  "research_generation": "v2",
+  "scope": {
+    "formats": ["T20", "ODI", "TEST"],
+    "target": "first-innings final score prediction",
+    "development_improvement_allowed": true,
+    "production_replacement_allowed": false,
+    "generic_accuracy_claim_allowed": false
+  },
+  "legacy_final_evidence": {
+    "T20": {
+      "spent": true,
+      "may_be_used_for_model_selection": false,
+      "may_be_used_for_hyperparameter_tuning": false,
+      "may_be_reused_as_fresh_final_evidence": false,
+      "legacy_source_end_date": "2026-09-09"
+    },
+    "ODI": {
+      "spent": true,
+      "may_be_used_for_model_selection": false,
+      "may_be_used_for_hyperparameter_tuning": false,
+      "may_be_reused_as_fresh_final_evidence": false,
+      "legacy_source_end_date": "2026-09-09"
+    },
+    "TEST": {
+      "spent": true,
+      "may_be_used_for_model_selection": false,
+      "may_be_used_for_hyperparameter_tuning": false,
+      "may_be_reused_as_fresh_final_evidence": false,
+      "legacy_source_end_date": "2026-08-30"
+    }
+  },
+  "development_evidence_policy": {
+    "selection_may_use_only_pre_final_training_and_tuning_partitions": true,
+    "calibration_partition_may_not_select_point_models": true,
+    "legacy_final_predictions_may_not_rank_challengers": true,
+    "same_date_history_allowed": false,
+    "future_history_allowed": false,
+    "leakage_checks_required": true,
+    "deterministic_seeds_required": true,
+    "report_must_label_results_as_development_only": true
+  },
+  "challenger_family": {
+    "initial_method": "deterministic convex blending of independently trained point-model predictions",
+    "allowed_weights": [0.25, 0.5, 0.75],
+    "selection_metric": "mean absolute error",
+    "tie_breakers": ["rmse", "lower_challenger_weight"],
+    "frozen_production_models_remain_unchanged": true
+  },
+  "future_fresh_evidence": {
+    "requires_new_source_snapshot": true,
+    "matches_must_be_strictly_after_legacy_source_end_date": true,
+    "split_must_be_locked_before_label_based_model_selection": true,
+    "new_final_holdout_must_be_opened_once": true,
+    "new_final_holdout_must_never_be_reused_for_selection": true,
+    "production_promotion_requires_separate_governed_decision": true
+  },
+  "prohibited": {
+    "modify_frozen_t20_artifact": true,
+    "modify_frozen_odi_artifact": true,
+    "modify_frozen_test_artifact": true,
+    "rewrite_legacy_final_results": true,
+    "optimize_against_spent_holdouts": true,
+    "claim_unverified_accuracy_gain": true,
+    "betting_or_wagering_optimization": true
+  }
+}

@@ -17,6 +17,7 @@ from typing import Any
 CRICSHEET_ARCHIVES: dict[str, str] = {
     "t20i": "https://cricsheet.org/downloads/t20s_json.zip",
     "odi": "https://cricsheet.org/downloads/odis_json.zip",
+    "test": "https://cricsheet.org/downloads/tests_json.zip",
 }
 
 DOWNLOAD_ATTEMPTS = 4
@@ -220,6 +221,8 @@ def parse_match(payload: dict[str, Any], *, match_id: str) -> ParsedMatch:
     match_row: dict[str, Any] = {
         "match_id": match_id,
         "date": str(dates[0]) if dates else None,
+        "date_end": str(dates[-1]) if dates else None,
+        "match_days_recorded": len(dates),
         "format": info.get("match_type"),
         "gender": info.get("gender"),
         "team_type": info.get("team_type"),

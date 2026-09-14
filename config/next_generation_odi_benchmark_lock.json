@@ -1,0 +1,87 @@
+{
+  "protocol": "next-generation-odi-development-benchmark-v1",
+  "status": "preregistered_before_benchmark",
+  "purpose": "college and academic ODI innings score prediction accuracy research",
+  "parent_governance": "config/next_generation_accuracy_lock.json",
+  "production_replacement_allowed": false,
+  "generic_accuracy_claim_allowed": false,
+  "data": {
+    "format": "ODI",
+    "historical_development_end": "2024-12-08",
+    "spent_holdout_start": "2024-12-10",
+    "spent_holdout_end": "2026-09-09",
+    "allowed_partitions": ["train", "tuning", "calibration"],
+    "spent_final_holdout_allowed": false,
+    "same_day_history_allowed": false,
+    "future_history_allowed": false
+  },
+  "walk_forward": {
+    "method": "expanding whole-match same-date-grouped chronological validation",
+    "min_train_matches": 1500,
+    "validation_matches": 300,
+    "min_validation_matches": 200,
+    "training_stride_balls": 6,
+    "weight_half_life_days": 1095.0
+  },
+  "candidate_models": {
+    "single_models": [
+      "extra_trees",
+      "xgboost",
+      "hist_gradient_boosting"
+    ],
+    "fixed_blends": [
+      {
+        "left": "extra_trees",
+        "right": "xgboost",
+        "right_weight": 0.25
+      },
+      {
+        "left": "extra_trees",
+        "right": "xgboost",
+        "right_weight": 0.5
+      },
+      {
+        "left": "extra_trees",
+        "right": "xgboost",
+        "right_weight": 0.75
+      },
+      {
+        "left": "extra_trees",
+        "right": "hist_gradient_boosting",
+        "right_weight": 0.25
+      },
+      {
+        "left": "extra_trees",
+        "right": "hist_gradient_boosting",
+        "right_weight": 0.5
+      },
+      {
+        "left": "extra_trees",
+        "right": "hist_gradient_boosting",
+        "right_weight": 0.75
+      }
+    ]
+  },
+  "selection": {
+    "primary_metric": "mean_walk_forward_checkpoint_mae",
+    "tie_breaker_1": "worst_walk_forward_checkpoint_mae",
+    "tie_breaker_2": "mean_walk_forward_overall_rmse",
+    "tie_breaker_3": "candidate_name",
+    "checkpoint_overs": [10, 20, 30, 40, 45],
+    "incumbent_reference": "extra_trees"
+  },
+  "reporting": {
+    "development_only_label_required": true,
+    "per_fold_metrics_required": true,
+    "candidate_ranking_required": true,
+    "incumbent_delta_required": true,
+    "fresh_future_holdout_required_before_accuracy_claim": true
+  },
+  "prohibited": {
+    "read_spent_final_holdout_rows": true,
+    "rank_candidates_using_spent_final_results": true,
+    "change_frozen_odi_production_model": true,
+    "change_frozen_odi_calibration": true,
+    "claim_new_final_accuracy": true
+  }
+}

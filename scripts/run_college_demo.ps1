@@ -34,11 +34,16 @@ foreach ($name in $required) {
     }
 }
 
+if (-not $env:LIVE_EVALUATION_DB_PATH) {
+    $env:LIVE_EVALUATION_DB_PATH = Join-Path $DemoRoot "live_evaluation.sqlite3"
+}
+
 Write-Host "=== Cricket Intelligence · Live College Demo ===" -ForegroundColor Cyan
 Write-Host "Starting FastAPI backend..."
 
 $backendCommand = @"
 Set-Location '$($RepoRoot.Replace("'", "''"))'
+`$env:LIVE_EVALUATION_DB_PATH='$($env:LIVE_EVALUATION_DB_PATH.Replace("'", "''"))'
 & '$($VenvPython.Replace("'", "''"))' -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 "@
 $backend = Start-Process -FilePath "powershell.exe" -ArgumentList @(
@@ -108,12 +113,15 @@ if (-not $webReady) {
 
 Write-Host ""
 Write-Host "=== LIVE DEMO READY ===" -ForegroundColor Green
-Write-Host "1. Accuracy evidence: http://127.0.0.1:3000/accuracy"
-Write-Host "2. Runtime readiness: http://127.0.0.1:3000/runtime"
-Write-Host "3. Live prediction:   http://127.0.0.1:3000/predict"
-Write-Host "4. API readiness:     http://127.0.0.1:8000/v1/runtime/readiness"
+Write-Host "1. Historical evidence: http://127.0.0.1:3000/accuracy"
+Write-Host "2. Prospective evidence: http://127.0.0.1:3000/live-evaluation"
+Write-Host "3. Runtime readiness: http://127.0.0.1:3000/runtime"
+Write-Host "4. Live prediction:   http://127.0.0.1:3000/predict"
+Write-Host "5. API readiness:     http://127.0.0.1:8000/v1/runtime/readiness"
 Write-Host ""
+Write-Host "Live evidence DB: $env:LIVE_EVALUATION_DB_PATH"
 Write-Host "Backend PID: $($backend.Id)"
 Write-Host "Frontend PID: $($frontend.Id)"
 
 Start-Process "http://127.0.0.1:3000/accuracy"
+Start-Process "http://127.0.0.1:3000/live-evaluation"

@@ -1,0 +1,287 @@
+name: test-final-one-shot
+
+on:
+  push:
+    branches: [feature/test-historical-research]
+    paths:
+      - "config/RUN_TEST_FINAL_ONCE.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-final-one-shot
+  cancel-in-progress: false
+
+jobs:
+  evaluate-final-once:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      PYTHONUNBUFFERED: "1"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+      SNAPSHOT_ID: test-final-${{ github.run_id }}
+      RAW_ROOT: data/raw/cricsheet
+      DATA_DIR: data/processed/test-final-${{ github.run_id }}
+      PREFINAL_DIR: data/features/test-final-preopen-${{ github.run_id }}
+      PREOPEN_DIR: artifacts/test-final-preopen-${{ github.run_id }}
+      FINAL_DIR: data/features/test-final-open-${{ github.run_id }}
+      SOURCE_PROFILE: reports/test_final_source_profile.json
+      FINAL_REPORT: reports/test_final_one_shot.json
+      FINAL_PREDICTIONS: reports/test_final_predictions.parquet
+      SNAPSHOT_LOCK: config/cricsheet_test_snapshot_lock.json
+      SPLIT_LOCK: config/test_split_lock.json
+      DESIGN_LOCK: config/test_target_design_lock.json
+      POINT_LOCK: config/test_point_model_lock.json
+      CALIBRATION_LOCK: config/test_calibration_lock.json
+      FINAL_LOCK: config/test_final_evaluation_lock.json
+    steps:
+      - name: Check out frozen final-evaluation branch
+        uses: actions/checkout@v4
+
+      - name: Confirm one-shot marker
+        run: test "$(cat config/RUN_TEST_FINAL_ONCE.txt)" = "RUN-ONCE-TEST-FINAL-1"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          python -m pip check
+
+      - name: Validate frozen final code before any holdout open
+        run: |
+          ruff check \
+            src/cricket_predictor/features/history.py \
+            src/cricket_predictor/features/test_first_innings.py \
+            src/cricket_predictor/modeling/test_evaluate.py \
+            src/cricket_predictor/modeling/test_calibration.py \
+            scripts/build_test_research_features.py \
+            scripts/prepare_test_final_artifact.py \
+            scripts/build_test_final_features.py \
+            scripts/evaluate_test_final_once.py \
+            scripts/verify_test_target_design_lock.py
+          pytest -q \
+            tests/unit/test_history_features.py \
+            tests/unit/test_test_first_innings_features.py \
+            tests/unit/test_test_evaluate.py \
+            tests/unit/test_test_calibration.py \
+            tests/unit/test_test_target_design_lock.py \
+            tests/unit/test_test_research_locks.py
+          python scripts/verify_test_target_design_lock.py \
+            --split-lock "$SPLIT_LOCK" \
+            --design-lock "$DESIGN_LOCK"
+
+      - name: Materialize exact locked Test source
+        run: |
+          python scripts/download_cricsheet.py \
+            --dataset test \
+            --output-root "$RAW_ROOT" \
+            --snapshot-id "$SNAPSHOT_ID" \
+            --lock-file "$SNAPSHOT_LOCK" \
+            --extract
+
+      - name: Build normalized locked Test dataset
+        run: |
+          python scripts/build_dataset.py \
+            --extracted-dir "$RAW_ROOT/test/$SNAPSHOT_ID/extracted" \
+            --output-dir "$DATA_DIR" \
+            --match-types Test
+
+      - name: Verify exact source and historical locks remain pre-open
+        run: |
+          python scripts/profile_test_dataset.py \
+            --data-dir "$DATA_DIR" \
+            --output "$SOURCE_PROFILE"
+          python scripts/verify_test_research_locks.py \
+            --source-manifest "$RAW_ROOT/test/$SNAPSHOT_ID/source_manifest.json" \
+            --profile "$SOURCE_PROFILE" \
+            --snapshot-lock "$SNAPSHOT_LOCK" \
+            --split-lock "$SPLIT_LOCK"
+
+      - name: Rebuild only train tuning calibration features
+        run: |
+          python scripts/build_test_research_features.py \
+            --data-dir "$DATA_DIR" \
+            --split-lock "$SPLIT_LOCK" \
+            --design-lock "$DESIGN_LOCK" \
+            --output-dir "$PREFINAL_DIR"
+          test ! -e "$PREFINAL_DIR/final_holdout.parquet"
+
+      - name: Prepare frozen point and full-calibration interval artifact
+        run: |
+          python scripts/prepare_test_final_artifact.py \
+            --feature-dir "$PREFINAL_DIR" \
+            --split-lock "$SPLIT_LOCK" \
+            --design-lock "$DESIGN_LOCK" \
+            --point-lock "$POINT_LOCK" \
+            --calibration-lock "$CALIBRATION_LOCK" \
+            --final-lock "$FINAL_LOCK" \
+            --output-dir "$PREOPEN_DIR"
+          test ! -e "$PREFINAL_DIR/final_holdout.parquet"
+
+      - name: Verify pre-open final artifact before irreversible boundary
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          manifest = json.loads(
+              (Path(os.environ["PREOPEN_DIR"]) / "test_final_preopen_manifest.json")
+              .read_text(encoding="utf-8")
+          )
+          if manifest["protocol"] != "test-final-preopen-artifact-v1":
+              raise SystemExit("wrong Test final preopen protocol")
+          if manifest["final_holdout_opened"] is not False:
+              raise SystemExit("Test final holdout opened before authorized boundary")
+          if manifest["final_holdout_score_labels_inspected"] is not False:
+              raise SystemExit("Test final labels inspected before authorized boundary")
+          if manifest["final_holdout_predictions_generated"] is not False:
+              raise SystemExit("Test final predictions generated before authorized boundary")
+          if manifest["point_model"]["fit_partitions"] != ["train", "tuning"]:
+              raise SystemExit("Test final point-model fit partition drifted")
+          examples = manifest["interval_calibration"]["fit_examples"]
+          if min(examples.values()) < 20:
+              raise SystemExit("Test final interval calibration sample minimum failed")
+          print("test_final_preopen_gate=passed")
+          print("FINAL HOLDOUT REMAINS CLOSED")
+          PY
+
+      - name: Open preregistered final holdout once
+        run: |
+          echo "IRREVERSIBLE TEST FINAL HOLDOUT OPEN START"
+          python scripts/build_test_final_features.py \
+            --data-dir "$DATA_DIR" \
+            --split-lock "$SPLIT_LOCK" \
+            --design-lock "$DESIGN_LOCK" \
+            --final-lock "$FINAL_LOCK" \
+            --preopen-manifest "$PREOPEN_DIR/test_final_preopen_manifest.json" \
+            --output-dir "$FINAL_DIR"
+          echo "IRREVERSIBLE TEST FINAL HOLDOUT OPEN COMPLETE"
+
+      - name: Execute one-shot final historical evaluation
+        run: |
+          python scripts/evaluate_test_final_once.py \
+            --final-features "$FINAL_DIR/final_holdout.parquet" \
+            --final-feature-manifest "$FINAL_DIR/final_feature_manifest.json" \
+            --preopen-dir "$PREOPEN_DIR" \
+            --final-lock "$FINAL_LOCK" \
+            --report "$FINAL_REPORT" \
+            --predictions "$FINAL_PREDICTIONS"
+
+      - name: Verify final run was reporting-only
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(Path(os.environ["FINAL_REPORT"]).read_text(encoding="utf-8"))
+          if report["protocol"] != "test-final-one-shot-evaluation-v1":
+              raise SystemExit("wrong Test final report protocol")
+          final = report["final_holdout"]
+          if final["opened"] is not True:
+              raise SystemExit("Test final report does not record holdout opening")
+          if final["score_labels_inspected_by_evaluation"] is not True:
+              raise SystemExit("Test final report does not record label evaluation")
+          if final["predictions_generated"] is not True:
+              raise SystemExit("Test final predictions were not generated")
+          governance = report["governance"]
+          forbidden = [
+              "model_selection_performed_on_final",
+              "hyperparameter_tuning_performed_on_final",
+              "feature_selection_performed_on_final",
+              "target_selection_performed_on_final",
+              "checkpoint_selection_performed_on_final",
+              "interval_method_selection_performed_on_final",
+          ]
+          if any(governance[key] is not False for key in forbidden):
+              raise SystemExit("Test final holdout influenced model design")
+          if governance["final_results_are_reporting_only"] is not True:
+              raise SystemExit("Test final results are not marked reporting-only")
+          if governance["post_final_repair_on_this_holdout_allowed"] is not False:
+              raise SystemExit("Test final report incorrectly allows holdout repair")
+          print("test_final_governance=passed")
+          PY
+
+      - name: Write final historical summary
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(Path(os.environ["FINAL_REPORT"]).read_text(encoding="utf-8"))
+          final = report["final_holdout"]
+          point = report["point_metrics"]
+          intervals = report["interval_macro"]
+          lines = [
+              "# Test one-shot final historical evaluation",
+              "",
+              "**This holdout is now permanently spent for this model version.**",
+              "",
+              f"- Source matches in locked final period: {final['source_matches']}",
+              f"- Eligible feature matches: {final['eligible_feature_matches']}",
+              f"- Evaluation rows: {final['rows']}",
+              f"- Macro checkpoint MAE: **{point['macro_checkpoint_mae']:.4f} runs**",
+              f"- Macro checkpoint RMSE: **{point['macro_checkpoint_rmse']:.4f} runs**",
+              f"- Overall MAE: **{point['overall']['mae']:.4f} runs**",
+              f"- Overall RMSE: **{point['overall']['rmse']:.4f} runs**",
+              f"- Overall R²: **{point['overall']['r2']:.4f}**",
+              f"- 90% interval macro coverage: **{intervals['90']['macro_coverage']:.2%}**",
+              f"- 90% interval macro mean width: **{intervals['90']['macro_mean_width']:.2f} runs**",
+              "",
+              "## Fixed checkpoints",
+          ]
+          for label, values in point["checkpoints"].items():
+              coverage = report["interval_metrics"][label]["90"]["coverage"]
+              width = report["interval_metrics"][label]["90"]["mean_width"]
+              lines.append(
+                  f"- {label}: MAE {values['mae']:.2f}, RMSE {values['rmse']:.2f}, "
+                  f"90% coverage {coverage:.2%}, 90% mean width {width:.2f}"
+              )
+          lines.extend(["", "## Terminal-reason diagnostics"])
+          for reason, values in point["terminal_reason_diagnostics"].items():
+              lines.append(
+                  f"- {reason}: MAE {values['mae']:.2f}; matches {int(values['matches'])}"
+              )
+          lines.extend([
+              "",
+              "No point-model, feature, target, checkpoint, or interval-method changes are allowed from these final results.",
+          ])
+          Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text(
+              "\n".join(lines), encoding="utf-8"
+          )
+          PY
+
+      - name: Preserve immutable final evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-final-one-shot-${{ github.run_id }}
+          retention-days: 90
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            reports/test_final_one_shot.json
+            reports/test_final_predictions.parquet
+            reports/test_final_source_profile.json
+            artifacts/test-final-preopen-${{ github.run_id }}/test_final_preopen_manifest.json
+            artifacts/test-final-preopen-${{ github.run_id }}/test_final_point_model.joblib
+            data/features/test-final-open-${{ github.run_id }}/final_feature_manifest.json
+            data/raw/cricsheet/test/${{ env.SNAPSHOT_ID }}/source_manifest.json
+            data/processed/test-final-${{ github.run_id }}/dataset_manifest.json
+            config/cricsheet_test_snapshot_lock.json
+            config/test_split_lock.json
+            config/test_target_design_lock.json
+            config/test_point_model_lock.json
+            config/test_calibration_lock.json
+            config/test_final_evaluation_lock.json

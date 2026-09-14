@@ -15,11 +15,12 @@ The original notebook and presentation are preserved as the early prototype. The
 - FastAPI serving endpoints
 - one unified prediction endpoint
 - runtime-readiness reporting
-- Next.js runtime and prediction pages
+- Next.js runtime, accuracy-evidence and prediction pages
 - automated Python and frontend CI
 - checksum-verifiable production artifacts
 - a public educational model-artifact release
 - a development-only next-generation ODI benchmark
+- one-command Windows preparation and live-demo launch scripts
 
 No user-facing prediction feature is intentionally hidden for the college project. The research evidence files marked as frozen/spent preserve scientific validity; they do **not** disable the application.
 
@@ -32,6 +33,11 @@ No user-facing prediction feature is intentionally hidden for the college projec
 | Test | 91-match final holdout | MAE **69.65 runs** | RMSE 89.74, R² 0.594; predictions are made only at the validated checkpoints |
 
 These are error/coverage measurements, not a generic “accuracy percentage”. Tolerance rates are always reported together with their run tolerance and innings checkpoint.
+
+For the strongest college demonstration, show the validated late-innings checkpoints:
+
+- **T20 after 18 overs:** MAE 5.75 runs; 99.34% within ±20 runs; 1,067 matches.
+- **ODI after 45 overs:** MAE 10.82 runs; 96.20% within ±30 runs; 237 matches.
 
 ## System architecture
 
@@ -107,8 +113,27 @@ The frontend uses `NEXT_PUBLIC_API_URL` when supplied and otherwise targets `htt
 Useful pages:
 
 - `/` — validated historical T20 research dashboard
+- `/accuracy` — verified T20/ODI/Test checkpoint evidence for the college demo
 - `/runtime` — three-format model readiness
 - `/predict` — unified prediction interface
+
+## One-command Windows college demo
+
+Prepare the exact artifacts and contexts once, before presentation day:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\prepare_college_demo.ps1
+```
+
+Then start the complete backend + smoke test + frontend demo with:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\run_college_demo.ps1
+```
+
+The launcher waits for the real API, performs T20/ODI/Test predictions through the unified endpoint and requires `COLLEGE_DEMO_SMOKE=PASS` before it opens the browser.
+
+Detailed instructions: [`docs/COLLEGE_LIVE_DEMO.md`](docs/COLLEGE_LIVE_DEMO.md).
 
 ## Production model artifacts
 
@@ -127,6 +152,8 @@ The next-generation ODI walk-forward benchmark is therefore correctly recorded a
 ## College presentation
 
 Use [`docs/COLLEGE_PRESENTATION_GUIDE.md`](docs/COLLEGE_PRESENTATION_GUIDE.md) for a short demo sequence, architecture explanation, key viva answers and the correct interpretation of the metrics.
+
+Use [`docs/COLLEGE_LIVE_DEMO.md`](docs/COLLEGE_LIVE_DEMO.md) for the actual end-to-end classroom run sequence.
 
 Use [`docs/PROJECT_COMPLETION_REPORT.md`](docs/PROJECT_COMPLETION_REPORT.md) for the final implementation checklist and evidence map.
 

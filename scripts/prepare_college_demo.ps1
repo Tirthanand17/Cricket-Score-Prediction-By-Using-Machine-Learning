@@ -23,8 +23,9 @@ foreach ($path in @($DemoRoot, $Downloads, $Reconstructed, $Extracted, $ContextR
     New-Item -ItemType Directory -Force -Path $path | Out-Null
 }
 
-$driveName = (Split-Path -Qualifier $RepoRoot).TrimEnd(':')
-if ($driveName) {
+$rootPath = [System.IO.Path]::GetPathRoot($RepoRoot)
+if ($rootPath) {
+    $driveName = $rootPath.TrimEnd('\').TrimEnd(':')
     $drive = Get-PSDrive -Name $driveName -ErrorAction SilentlyContinue
     if ($drive -and $drive.Free -lt 25GB) {
         Write-Warning "Less than 25 GB free disk space is available. The exact frozen artifacts are large; free additional space before continuing if extraction fails."
@@ -52,7 +53,7 @@ if (-not (Test-Path $VenvPython)) {
 
 Write-Host "Installing/updating backend dependencies..." -ForegroundColor Yellow
 & $VenvPython -m pip install --upgrade pip
-& $VenvPython -m pip install -e "$RepoRoot[api,dev]"
+& $VenvPython -m pip install -e "${RepoRoot}[api,dev]"
 
 Write-Host "Installing/updating frontend dependencies..." -ForegroundColor Yellow
 Push-Location (Join-Path $RepoRoot "frontend")
@@ -100,9 +101,9 @@ function Reconstruct-Artifact([string]$Format, [string]$ManifestName, [string]$O
     & $VenvPython (Join-Path $RepoRoot "scripts\durable_artifact_parts.py") verify `
         --manifest $manifest `
         --parts-dir $Downloads `
-        --reconstructed-output $output
+        --reconstructed-output $output | ForEach-Object { Write-Host $_ }
     if ($LASTEXITCODE -ne 0) { throw "$Format artifact verification failed" }
-    return $output
+    return [string]$output
 }
 
 $t20Zip = Reconstruct-Artifact "T20" "t20.manifest.json" "t20-actions-artifact.zip"

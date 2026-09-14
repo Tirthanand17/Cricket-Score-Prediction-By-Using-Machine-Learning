@@ -1,0 +1,52 @@
+{
+  "protocol": "production-integration-v1",
+  "purpose": "Integrate validated T20, ODI and Test research models into one serving architecture without changing frozen research designs or reusing spent holdouts.",
+  "format_order": ["T20", "ODI", "TEST"],
+  "global_rules": {
+    "research_validation_does_not_imply_serving_readiness": true,
+    "serving_feature_contract_must_match_validated_feature_contract": true,
+    "spent_final_holdouts_may_not_be_used_for_serving_design_selection": true,
+    "new_serving_code_may_be_tested_with synthetic_or_pre_final_data_only": true,
+    "generic_accuracy_claim_allowed": false
+  },
+  "T20": {
+    "research_status": "validated",
+    "serving_status": "existing_bundle_and_api",
+    "artifact_env": "T20_MODEL_PATH",
+    "endpoint": "/v1/predict/t20/innings-total",
+    "next_action": "preserve backward compatibility while adding common registry"
+  },
+  "ODI": {
+    "research_status": "validated_final_holdout_consumed",
+    "validated_point_model": "extra_trees",
+    "validated_feature_contract": "baseline_plus_player_priors",
+    "validated_feature_count": 31,
+    "baseline_feature_count": 22,
+    "player_feature_count": 9,
+    "required_live_player_features": [
+      "batter_prior_runs_per_nonwide_delivery",
+      "batter_prior_nonwide_deliveries",
+      "batter_prior_matches",
+      "non_striker_prior_runs_per_nonwide_delivery",
+      "non_striker_prior_nonwide_deliveries",
+      "non_striker_prior_matches",
+      "bowler_prior_conceded_per_legal_ball",
+      "bowler_prior_legal_balls",
+      "bowler_prior_matches"
+    ],
+    "serving_status": "blocked_until_deployable_player_context_and_bundle_are_frozen",
+    "artifact_env_reserved": "ODI_MODEL_PATH",
+    "forbidden_shortcut": "do not serve the 22-feature baseline as if it were the validated 31-feature model",
+    "next_action": "build strict-before-match-date ODI player context store and deployable bundle contract"
+  },
+  "TEST": {
+    "research_status": "validated_final_holdout_consumed",
+    "validated_point_model": "extra_trees",
+    "validated_feature_count": 20,
+    "serving_status": "integration_pending",
+    "artifact_env_reserved": "TEST_MODEL_PATH",
+    "checkpoint_policy": [20, 40, 60, 80, 100],
+    "forbidden_shortcut": "do not invent fixed innings length, balls remaining or declaration-as-input features",
+    "next_action": "build checkpoint-aware deployable bundle after ODI integration is complete"
+  }
+}

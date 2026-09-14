@@ -24,12 +24,7 @@
     "name": "observed_terminal_first_innings_runs",
     "type": "continuous_runs",
     "description": "Official observed first-innings terminal total, including strategically declared innings rather than an estimated all-out counterfactual.",
-    "terminal_states_in_scope": [
-      "all_out",
-      "declared",
-      "other",
-      "forfeited"
-    ],
+    "terminal_states_in_scope": ["all_out", "declared", "other", "forfeited"],
     "declaration_is_input_feature": false,
     "terminal_reason_is_input_feature": false,
     "terminal_reason_is_diagnostic_metadata": true
@@ -60,53 +55,65 @@
     "declaration_flag_allowed_as_predictor": false,
     "terminal_reason_allowed_as_predictor": false,
     "precise_day_or_session_feature_available": false,
+    "history_prior_strength": 8.0,
+    "history_cold_start_score": 300.0,
     "initial_state_features": [
-      "current_runs",
-      "current_wickets",
-      "wickets_in_hand",
-      "legal_balls",
-      "current_run_rate",
-      "runs_last_12",
-      "runs_last_30",
-      "runs_last_60",
-      "wickets_last_30",
-      "wickets_last_60",
-      "dot_rate_last_30",
-      "boundary_rate_last_30",
-      "checkpoint_code"
+      "current_runs", "current_wickets", "wickets_in_hand", "legal_balls",
+      "current_run_rate", "runs_last_12", "runs_last_30", "runs_last_60",
+      "wickets_last_30", "wickets_last_60", "dot_rate_last_30",
+      "boundary_rate_last_30", "checkpoint_code"
     ],
     "initial_history_features": [
-      "global_prior_score",
-      "batting_team_prior_score",
-      "batting_team_prior_matches",
-      "bowling_team_prior_conceded",
-      "bowling_team_prior_matches",
-      "venue_prior_score",
-      "venue_prior_matches"
+      "global_prior_score", "batting_team_prior_score", "batting_team_prior_matches",
+      "bowling_team_prior_conceded", "bowling_team_prior_matches",
+      "venue_prior_score", "venue_prior_matches"
     ]
+  },
+  "model_selection_policy": {
+    "fit_target": "remaining_runs",
+    "prediction_reconstruction": "current_runs + max(0, predicted_remaining_runs)",
+    "training_partition": "train",
+    "selection_partition": "tuning",
+    "calibration_partition_may_select_point_model": false,
+    "candidate_models": {
+      "extra_trees": {
+        "n_estimators": 600,
+        "min_samples_leaf": 2,
+        "max_features": 0.9,
+        "random_state": 42,
+        "n_jobs": -1
+      },
+      "hist_gradient_boosting": {
+        "max_iter": 400,
+        "learning_rate": 0.04,
+        "max_leaf_nodes": 31,
+        "l2_regularization": 1.0,
+        "random_state": 42
+      },
+      "xgboost": {
+        "n_estimators": 700,
+        "learning_rate": 0.03,
+        "max_depth": 6,
+        "min_child_weight": 3.0,
+        "subsample": 0.9,
+        "colsample_bytree": 0.9,
+        "objective": "reg:squarederror",
+        "random_state": 42,
+        "n_jobs": 1
+      }
+    },
+    "tie_break_order": ["macro_checkpoint_mae", "macro_checkpoint_rmse", "model_name"]
   },
   "evaluation_policy": {
     "primary_selection_metric": "macro_checkpoint_mae",
     "secondary_selection_metric": "macro_checkpoint_rmse",
     "point_metrics": [
-      "mae",
-      "rmse",
-      "r2",
-      "median_absolute_error",
-      "within_20_runs",
-      "within_30_runs",
-      "within_40_runs",
-      "within_50_runs",
-      "within_75_runs",
-      "p90_absolute_error",
-      "p95_absolute_error"
+      "mae", "rmse", "r2", "median_absolute_error", "within_20_runs",
+      "within_30_runs", "within_40_runs", "within_50_runs", "within_75_runs",
+      "p90_absolute_error", "p95_absolute_error"
     ],
     "prediction_interval_levels": [50, 80, 90],
-    "interval_metrics": [
-      "coverage",
-      "mean_width",
-      "median_width"
-    ],
+    "interval_metrics": ["coverage", "mean_width", "median_width"],
     "diagnostics_must_be_stratified_by_terminal_reason": true,
     "generic_accuracy_claim_allowed": false
   },

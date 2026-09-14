@@ -116,12 +116,18 @@ jobs:
             --repository "$GITHUB_REPOSITORY" \
             --metadata-dir .durable/metadata
 
-      - name: Refuse an existing release tag
+      - name: Refuse an existing release tag, including drafts
         run: |
           set -euo pipefail
           tag="$(jq -r '.release.tag' "$SOURCE_LOCK")"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release tag already exists; refusing overwrite: $tag" >&2
+          existing_release_id="$(
+            gh api --paginate \
+              "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            | jq -rs --arg tag "$tag" \
+              'add | map(select(.tag_name == $tag)) | .[0].id // empty'
+          )"
+          if [[ -n "$existing_release_id" ]]; then
+            echo "Release tag already exists; refusing overwrite: $tag (release $existing_release_id)" >&2
             exit 1
           fi
 
@@ -214,18 +220,74 @@ jobs:
           title="$(jq -r '.release.title' "$SOURCE_LOCK")"
           gh release create "$tag" \
             --draft \
-            --target "$GITHUB_SHA" \
+            --target main \
             --title "$title" \
             --notes-file docs/DURABLE_PRODUCTION_ARTIFACTS.md
           gh release upload "$tag" "$RELEASE_ASSETS"/*
 
-      - name: Require release to remain draft after upload
+      - name: Require release to remain draft and verify every uploaded asset
         run: |
           set -euo pipefail
           tag="$(jq -r '.release.tag' "$SOURCE_LOCK")"
-          draft="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" --jq '.draft')"
+          release_id="$(
+            gh api --paginate \
+              "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            | jq -rs --arg tag "$tag" \
+              'add | map(select(.tag_name == $tag)) | .[0].id // empty'
+          )"
+          if [[ -z "$release_id" ]]; then
+            echo "Draft release was not found in the authenticated release listing." >&2
+            exit 1
+          fi
+
+          release_json="$(gh api "repos/${GITHUB_REPOSITORY}/releases/${release_id}")"
+          draft="$(jq -r '.draft' <<<"$release_json")"
+          published_at="$(jq -r '.published_at // empty' <<<"$release_json")"
+          target="$(jq -r '.target_commitish' <<<"$release_json")"
+          expected_count="$(find "$RELEASE_ASSETS" -maxdepth 1 -type f | wc -l | tr -d ' ')"
+          remote_count="$(jq -r '.assets | length' <<<"$release_json")"
+
           if [[ "$draft" != "true" ]]; then
             echo "Release is not draft; refusing successful completion." >&2
             exit 1
           fi
-          echo "Draft release prepared. This workflow did not publish it."
+          if [[ -n "$published_at" ]]; then
+            echo "Draft unexpectedly has published_at=$published_at." >&2
+            exit 1
+          fi
+          if [[ "$target" != "main" ]]; then
+            echo "Draft release target drifted: $target" >&2
+            exit 1
+          fi
+          if [[ "$remote_count" != "$expected_count" ]]; then
+            echo "Release asset count mismatch: expected=$expected_count actual=$remote_count" >&2
+            exit 1
+          fi
+
+          while IFS= read -r -d '' asset; do
+            name="$(basename "$asset")"
+            expected_size="$(stat -c '%s' "$asset")"
+            expected_digest="sha256:$(sha256sum "$asset" | awk '{print $1}')"
+            remote="$(jq -c --arg name "$name" '.assets[] | select(.name == $name)' <<<"$release_json")"
+            if [[ -z "$remote" ]]; then
+              echo "Missing release asset: $name" >&2
+              exit 1
+            fi
+            remote_state="$(jq -r '.state' <<<"$remote")"
+            remote_size="$(jq -r '.size' <<<"$remote")"
+            remote_digest="$(jq -r '.digest // empty' <<<"$remote")"
+            if [[ "$remote_state" != "uploaded" ]]; then
+              echo "Release asset is not uploaded: $name ($remote_state)" >&2
+              exit 1
+            fi
+            if [[ "$remote_size" != "$expected_size" ]]; then
+              echo "Release asset size mismatch: $name" >&2
+              exit 1
+            fi
+            if [[ "$remote_digest" != "$expected_digest" ]]; then
+              echo "Release asset digest mismatch: $name" >&2
+              exit 1
+            fi
+          done < <(find "$RELEASE_ASSETS" -maxdepth 1 -type f -print0)
+
+          echo "Draft release $release_id prepared and fully verified. This workflow did not publish it."

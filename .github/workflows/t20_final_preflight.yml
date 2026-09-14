@@ -1,0 +1,59 @@
+name: t20-final-preflight
+
+on:
+  push:
+    branches: [benchmark/t20-final-holdout-once]
+    paths:
+      - "src/cricket_predictor/modeling/portable.py"
+      - "tests/unit/test_portable_model.py"
+      - "scripts/evaluate_t20_final_holdout_once.py"
+      - ".github/workflows/t20_final_preflight.yml"
+
+concurrency:
+  group: t20-final-preflight-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install project
+        run: python -m pip install --upgrade pip && pip install -e ".[api,dev]"
+
+      - name: Lint final-evaluation code
+        run: |
+          ruff check \
+            src/cricket_predictor/modeling/portable.py \
+            tests/unit/test_portable_model.py \
+            scripts/evaluate_t20_final_holdout_once.py
+
+      - name: Verify portable streaming and walk-forward contracts
+        run: |
+          pytest -q \
+            tests/unit/test_portable_model.py \
+            tests/unit/test_player_history.py \
+            tests/unit/test_player_walk_forward.py \
+            tests/unit/test_predictor_serving.py
+
+      - name: Verify evaluator remains locked without confirmation
+        shell: bash
+        run: |
+          set +e
+          output=$(python scripts/evaluate_t20_final_holdout_once.py \
+            --data-dir /tmp/not-used \
+            --portable-model-dir /tmp/not-used \
+            --confirmation LOCKED 2>&1)
+          code=$?
+          set -e
+          echo "$output"
+          test "$code" -ne 0
+          echo "$output" | grep -F "final holdout is locked"

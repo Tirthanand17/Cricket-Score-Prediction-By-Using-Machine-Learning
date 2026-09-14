@@ -1,0 +1,75 @@
+{
+  "protocol": "durable-production-artifact-source-lock-v1",
+  "created_at_utc": "2026-09-14T09:10:00Z",
+  "repository": "Tirthanand17/Cricket-Score-Prediction-By-Using-Machine-Learning",
+  "release": {
+    "tag": "production-artifacts-2026-09-14-v1",
+    "title": "Frozen production model artifacts · 2026-09-14 v1",
+    "mode": "draft_only",
+    "max_asset_bytes": 1900000000,
+    "publication_confirmation": "CREATE-DRAFT-PRODUCTION-MODELS",
+    "automatic_publication_allowed": false
+  },
+  "formats": {
+    "T20": {
+      "workflow_run_id": 34803768757,
+      "workflow_head_sha": "0c299d5d1f6052cec8a6982571f4de5ea5dca43e",
+      "artifact_id": 10332028954,
+      "artifact_name": "t20-deterministic-artifact-34803768757",
+      "artifact_size_bytes": 4685654156,
+      "artifact_digest": "sha256:f8a7d4fd13d144177ee81fd6160221b398eecf3f5d333bf5a9535a77cc86e1bb",
+      "expires_at": "2026-10-14T04:20:22Z",
+      "release_asset_prefix": "t20-actions-artifact.zip",
+      "requires_chunking": true,
+      "model": {
+        "version": "t20-player-live-frozen-20260914T041655Z",
+        "feature_count": 32,
+        "portable_format_version": 2,
+        "package_bytes": 4685356243
+      }
+    },
+    "ODI": {
+      "workflow_run_id": 34822858068,
+      "workflow_head_sha": "00419a7dc3768ce1e050f602526f825e7a9580e1",
+      "artifact_id": 10338793529,
+      "artifact_name": "odi-production-artifact-34822858068",
+      "artifact_size_bytes": 723407686,
+      "artifact_digest": "sha256:19dab49407b149a3342d8b0e4376dd45f15ec32715521786b54d69599a1bf667",
+      "expires_at": "2026-12-13T08:27:59Z",
+      "release_asset_prefix": "odi-actions-artifact.zip",
+      "requires_chunking": false,
+      "model": {
+        "version": "odi-extra-trees-validated-v1",
+        "feature_count": 31,
+        "model_sha256": "52e82449600eb47128831d6781429a895a309701a004bdcaff7356c27f99a842",
+        "context_sha256": "4538544935f18aea85d6a1cf4222a548618434f21987787f6ecd83bb26028e4d"
+      }
+    },
+    "TEST": {
+      "workflow_run_id": 34824609947,
+      "workflow_head_sha": "30a67b69f4c45cd05aec55d01041c01b2d68e521",
+      "artifact_id": 10340290384,
+      "artifact_name": "test-production-artifact-34824609947",
+      "artifact_size_bytes": 39746036,
+      "artifact_digest": "sha256:218fae71ea83d9ca0300fc659854b0e097da17515608ae0a917540afbc37f201",
+      "expires_at": "2026-12-13T08:48:35Z",
+      "release_asset_prefix": "test-actions-artifact.zip",
+      "requires_chunking": false,
+      "model": {
+        "version": "test-extra-trees-frozen-v1",
+        "feature_count": 20,
+        "preserved_point_model_sha256": "30676acdb508186eca81cc645ba5a5d307018e68c17e0f1532bdc5923b9c2206",
+        "production_bundle_sha256": "3309c0014572ac0002de503ffeb330953e38d6888af95346bfc2cbd753fa7171",
+        "context_sha256": "a347385ae84b9d9d04632a0d61a279c6199ac5368cbf51ba28d17ea0da00856d"
+      }
+    }
+  },
+  "governance": {
+    "artifact_bytes_may_be_repackaged_for_transport": true,
+    "model_files_may_be_modified": false,
+    "model_parameters_may_be_changed": false,
+    "research_holdouts_may_be_reopened": false,
+    "release_may_be_published_automatically": false,
+    "release_assets_must_reconstruct_to_locked_actions_artifact_digest": true
+  }
+}

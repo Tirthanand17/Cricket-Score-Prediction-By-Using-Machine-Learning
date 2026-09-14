@@ -1,0 +1,251 @@
+name: t20-portable-artifact
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [benchmark/t20-portable-artifact]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: t20-portable-artifact-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      NUMEXPR_NUM_THREADS: "2"
+      PYTHONUNBUFFERED: "1"
+      SNAPSHOT_ID: portable-${{ github.run_id }}
+      RAW_ROOT: data/raw/cricsheet
+      PROCESSED_DIR: data/processed/t20-portable-artifact
+      PORTABLE_DIR: models/t20-player-live-v2-portable
+      REPORT_OUTPUT: reports/t20_player_live_portable_v2.json
+      PARITY_OUTPUT: reports/t20_walk_forward_context_parity_portable_v2.json
+      SNAPSHOT_LOCK: config/cricsheet_t20_snapshot_lock.json
+      CANDIDATE_LOCK: config/t20_player_live_candidate_lock.json
+      CONTEXT_LOCK: config/t20_walk_forward_context_lock.json
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install project
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[api,dev]"
+
+      - name: Verify code and frozen locks
+        run: |
+          ruff check src tests scripts
+          pytest -q \
+            tests/unit/test_portable_model.py \
+            tests/unit/test_player_history.py \
+            tests/unit/test_player_walk_forward.py \
+            tests/unit/test_predictor_serving.py \
+            backend/tests/test_model_loading.py
+          python scripts/verify_t20_candidate_lock.py \
+            --candidate-lock "$CANDIDATE_LOCK" \
+            --dataset-lock "$SNAPSHOT_LOCK"
+          python scripts/verify_t20_walk_forward_context_lock.py \
+            --context-lock "$CONTEXT_LOCK" \
+            --candidate-lock "$CANDIDATE_LOCK" \
+            --dataset-lock "$SNAPSHOT_LOCK"
+
+      - name: Materialize exact locked Cricsheet source
+        run: |
+          python scripts/download_cricsheet.py \
+            --dataset t20i \
+            --output-root "$RAW_ROOT" \
+            --snapshot-id "$SNAPSHOT_ID" \
+            --lock-file "$SNAPSHOT_LOCK" \
+            --extract
+
+      - name: Build normalized locked T20 dataset
+        run: |
+          python scripts/build_dataset.py \
+            --extracted-dir "$RAW_ROOT/t20i/$SNAPSHOT_ID/extracted" \
+            --output-dir "$PROCESSED_DIR" \
+            --match-types T20 IT20
+
+      - name: Reconfirm exact walk-forward serving parity
+        run: |
+          python scripts/validate_t20_walk_forward_context.py \
+            --data-dir "$PROCESSED_DIR" \
+            --output "$PARITY_OUTPUT"
+
+      - name: Train frozen candidate and write portable package
+        run: |
+          python scripts/train_t20_player_live_candidate.py \
+            --data-dir "$PROCESSED_DIR" \
+            --portable-output-dir "$PORTABLE_DIR" \
+            --no-joblib \
+            --report-output "$REPORT_OUTPUT"
+
+      - name: Verify portable checksums, contract, and calibration drift
+        run: |
+          python - <<'PY'
+          import json
+          import math
+          import os
+          from pathlib import Path
+
+          from cricket_predictor.features.t20 import T20_PLAYER_LIVE_FEATURES
+          from cricket_predictor.modeling.portable import verify_t20_portable_bundle
+
+          root = Path(os.environ["PORTABLE_DIR"])
+          report = json.loads(Path(os.environ["REPORT_OUTPUT"]).read_text(encoding="utf-8"))
+          parity = json.loads(Path(os.environ["PARITY_OUTPUT"]).read_text(encoding="utf-8"))
+          manifest = verify_t20_portable_bundle(root)
+
+          if manifest["features"] != list(T20_PLAYER_LIVE_FEATURES):
+              raise SystemExit("portable feature contract drifted")
+          if report["hidden_test_matches"] != 1142:
+              raise SystemExit("hidden final-test count drifted")
+          if "final holdout not predicted" not in report["scope"]:
+              raise SystemExit("portable build exposed final holdout")
+          if parity["parity"] != "passed" or float(parity["max_absolute_feature_delta"]) != 0.0:
+              raise SystemExit("walk-forward serving parity failed")
+          if parity["final_holdout_predictions_generated"] is not False:
+              raise SystemExit("parity validation exposed final holdout")
+
+          expected = {
+              "mae": 15.56266783590778,
+              "within_20_runs": 0.7172342986617574,
+              "after_6_mae": 19.391271426808117,
+              "after_10_mae": 14.343294044559125,
+              "interval_90_coverage": 0.9026587835445726,
+          }
+          point = report["point_calibration_diagnostics"]["point"]
+          checkpoints = report["point_calibration_diagnostics"]["at_fixed_checkpoints"]
+          intervals = report["interval_calibration_fit"]
+          observed = {
+              "mae": float(point["mae"]),
+              "within_20_runs": float(point["within_20_runs"]),
+              "after_6_mae": float(checkpoints["after_6_overs"]["mae"]),
+              "after_10_mae": float(checkpoints["after_10_overs"]["mae"]),
+              "interval_90_coverage": float(intervals["interval_90"]["coverage"]),
+          }
+          for name, value in observed.items():
+              if not math.isclose(value, expected[name], rel_tol=1e-9, abs_tol=1e-9):
+                  raise SystemExit(
+                      f"portable rebuild changed frozen calibration metric {name}: "
+                      f"expected={expected[name]} observed={value}"
+                  )
+
+          print(f"portable_model_version={manifest['model_version']}")
+          print(f"portable_package_bytes={manifest['package_bytes']}")
+          print(f"portable_package_mib={manifest['package_bytes'] / 1024 / 1024:.2f}")
+          print("calibration_drift=0")
+          print("hidden_final_holdout_predictions=0")
+          PY
+
+      - name: Write build summary
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          manifest = json.loads((Path(os.environ["PORTABLE_DIR"]) / "manifest.json").read_text(encoding="utf-8"))
+          report = json.loads(Path(os.environ["REPORT_OUTPUT"]).read_text(encoding="utf-8"))
+          point = report["point_calibration_diagnostics"]["point"]
+          checkpoints = report["point_calibration_diagnostics"]["at_fixed_checkpoints"]
+          lines = [
+              "# Portable Frozen T20 Artifact",
+              "",
+              "The 1,142-match final chronological holdout remains unopened.",
+              "",
+              f"- Model: {manifest['model_version']}",
+              f"- Features: {len(manifest['features'])}",
+              f"- Portable component bytes: {manifest['package_bytes']:,}",
+              f"- Portable component MiB: {manifest['package_bytes'] / 1024 / 1024:.2f}",
+              f"- Calibration MAE: {point['mae']:.4f}",
+              f"- Calibration within +/-20: {point['within_20_runs']:.4%}",
+              f"- 6-over MAE: {checkpoints['after_6_overs']['mae']:.4f}",
+              f"- 10-over MAE: {checkpoints['after_10_overs']['mae']:.4f}",
+          ]
+          Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text("\n".join(lines), encoding="utf-8")
+          PY
+
+      - name: Preserve portable package and evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: t20-portable-artifact-${{ github.run_id }}
+          retention-days: 30
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            models/t20-player-live-v2-portable/
+            reports/t20_player_live_portable_v2.json
+            reports/t20_walk_forward_context_parity_portable_v2.json
+            config/t20_player_live_candidate_lock.json
+            config/t20_walk_forward_context_lock.json
+            config/cricsheet_t20_snapshot_lock.json
+            data/raw/cricsheet/t20i/${{ env.SNAPSHOT_ID }}/source_manifest.json
+            data/processed/t20-portable-artifact/dataset_manifest.json
+
+  verify-package:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install project
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Download portable artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: t20-portable-artifact-${{ github.run_id }}
+          path: portable-artifact
+
+      - name: Verify portable package without model deserialization
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          from cricket_predictor.features.t20 import T20_PLAYER_LIVE_FEATURES
+          from cricket_predictor.modeling.portable import verify_t20_portable_bundle
+
+          root = Path("portable-artifact/models/t20-player-live-v2-portable")
+          manifest = verify_t20_portable_bundle(root)
+          report = json.loads(
+              Path("portable-artifact/reports/t20_player_live_portable_v2.json").read_text(encoding="utf-8")
+          )
+          parity = json.loads(
+              Path("portable-artifact/reports/t20_walk_forward_context_parity_portable_v2.json").read_text(encoding="utf-8")
+          )
+          if manifest["features"] != list(T20_PLAYER_LIVE_FEATURES):
+              raise SystemExit("downloaded portable artifact feature drift")
+          if report["hidden_test_matches"] != 1142:
+              raise SystemExit("downloaded artifact hidden-test count drift")
+          if parity["parity"] != "passed" or float(parity["max_absolute_feature_delta"]) != 0.0:
+              raise SystemExit("downloaded artifact parity evidence failed")
+          print(f"verified_portable_bytes={manifest['package_bytes']}")
+          print("portable_checksums=passed")
+          print("final_holdout_opened=false")
+          PY

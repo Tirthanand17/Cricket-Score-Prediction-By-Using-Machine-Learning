@@ -1,0 +1,59 @@
+{
+  "protocol": "odi-pre-final-feature-build-v1",
+  "created_before_final_holdout_open": true,
+  "source": {
+    "archive_sha256": "28350ee04a2ee710f959de939eb2240f737e684a2f7f93e00f3c2be26e4f415e",
+    "split_protocol": "odi-chronological-split-v1"
+  },
+  "evidence": {
+    "workflow_run_id": 34808655373,
+    "workflow_head_sha": "d86f84bc6fd1698bc05eee02fc00327aa4e63e7d",
+    "artifact_id": 10333359435,
+    "artifact_name": "odi-pre-final-feature-check-34808655373",
+    "artifact_digest": "sha256:ab9d2e846e902a7b66a2f9053d7880658e43990e6dec5257b69ece171782f001"
+  },
+  "feature_contract": {
+    "numeric_feature_count": 22,
+    "terminal_states_excluded": true,
+    "ambiguous_short_non_allout_innings_excluded": true,
+    "bounded_post_schedule_states_excluded": true,
+    "maximum_accepted_schedule_overrun_balls": 6,
+    "format_isolated_historical_priors": true,
+    "same_day_history_allowed": false,
+    "future_history_allowed": false
+  },
+  "data_quality": {
+    "research_first_innings_with_schedule": 2865,
+    "ambiguous_short_non_allout_matches": 230,
+    "schedule_overrun_matches": 16,
+    "observed_max_schedule_overrun_balls": 1
+  },
+  "partitions": {
+    "train": {
+      "eligible_matches": 1905,
+      "rows": 548294,
+      "date_start": "2002-06-27",
+      "date_end": "2019-10-05"
+    },
+    "tuning": {
+      "eligible_matches": 442,
+      "rows": 126062,
+      "date_start": "2019-10-07",
+      "date_end": "2023-04-27"
+    },
+    "calibration": {
+      "eligible_matches": 288,
+      "rows": 79961,
+      "date_start": "2023-04-29",
+      "date_end": "2024-12-08"
+    },
+    "final_holdout": {
+      "locked_source_matches": 317,
+      "date_start": "2024-12-10",
+      "date_end": "2026-09-09",
+      "feature_rows_materialized": false,
+      "opened": false,
+      "predictions_generated": false
+    }
+  }
+}

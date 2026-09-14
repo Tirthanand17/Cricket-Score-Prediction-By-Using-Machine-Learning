@@ -1,0 +1,225 @@
+name: test-calibration-gate
+
+on:
+  push:
+    branches: [feature/test-historical-research]
+    paths:
+      - "config/RUN_TEST_CALIBRATION_GATE.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-calibration-gate
+  cancel-in-progress: true
+
+jobs:
+  calibrate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      PYTHONUNBUFFERED: "1"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+      SNAPSHOT_ID: test-calibration-${{ github.run_id }}
+      RAW_ROOT: data/raw/cricsheet
+      DATA_DIR: data/processed/test-calibration-${{ github.run_id }}
+      FEATURE_DIR: data/features/test-calibration-${{ github.run_id }}
+      SOURCE_PROFILE: reports/test_calibration_source_profile.json
+      CALIBRATION_REPORT: reports/test_calibration_gate.json
+      SNAPSHOT_LOCK: config/cricsheet_test_snapshot_lock.json
+      SPLIT_LOCK: config/test_split_lock.json
+      DESIGN_LOCK: config/test_target_design_lock.json
+      POINT_LOCK: config/test_point_model_lock.json
+      CALIBRATION_LOCK: config/test_calibration_lock.json
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Confirm calibration marker
+        run: grep -Eq '^RUN-ONCE-TEST-CALIBRATION-[0-9]+$' config/RUN_TEST_CALIBRATION_GATE.txt
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          python -m pip check
+
+      - name: Validate frozen Test calibration code
+        run: |
+          ruff check \
+            src/cricket_predictor/features/test_first_innings.py \
+            src/cricket_predictor/modeling/test_evaluate.py \
+            src/cricket_predictor/modeling/test_calibration.py \
+            scripts/build_test_research_features.py \
+            scripts/calibrate_test_selected_model.py \
+            scripts/verify_test_target_design_lock.py \
+            tests/unit/test_test_calibration.py \
+            tests/unit/test_test_first_innings_features.py \
+            tests/unit/test_test_evaluate.py \
+            tests/unit/test_test_target_design_lock.py
+          pytest -q \
+            tests/unit/test_test_calibration.py \
+            tests/unit/test_test_first_innings_features.py \
+            tests/unit/test_test_evaluate.py \
+            tests/unit/test_test_target_design_lock.py \
+            tests/unit/test_test_research_locks.py
+          python scripts/verify_test_target_design_lock.py \
+            --split-lock "$SPLIT_LOCK" \
+            --design-lock "$DESIGN_LOCK"
+
+      - name: Materialize exact locked Test source
+        run: |
+          python scripts/download_cricsheet.py \
+            --dataset test \
+            --output-root "$RAW_ROOT" \
+            --snapshot-id "$SNAPSHOT_ID" \
+            --lock-file "$SNAPSHOT_LOCK" \
+            --extract
+
+      - name: Build normalized Test dataset
+        run: |
+          python scripts/build_dataset.py \
+            --extracted-dir "$RAW_ROOT/test/$SNAPSHOT_ID/extracted" \
+            --output-dir "$DATA_DIR" \
+            --match-types Test
+
+      - name: Verify exact source and split locks
+        run: |
+          python scripts/profile_test_dataset.py \
+            --data-dir "$DATA_DIR" \
+            --output "$SOURCE_PROFILE"
+          python scripts/verify_test_research_locks.py \
+            --source-manifest "$RAW_ROOT/test/$SNAPSHOT_ID/source_manifest.json" \
+            --profile "$SOURCE_PROFILE" \
+            --snapshot-lock "$SNAPSHOT_LOCK" \
+            --split-lock "$SPLIT_LOCK"
+
+      - name: Build pre-final feature partitions only
+        run: |
+          python scripts/build_test_research_features.py \
+            --data-dir "$DATA_DIR" \
+            --split-lock "$SPLIT_LOCK" \
+            --design-lock "$DESIGN_LOCK" \
+            --output-dir "$FEATURE_DIR"
+          test ! -e "$FEATURE_DIR/final_holdout.parquet"
+
+      - name: Run frozen Test calibration gate
+        run: |
+          python scripts/calibrate_test_selected_model.py \
+            --feature-dir "$FEATURE_DIR" \
+            --split-lock "$SPLIT_LOCK" \
+            --design-lock "$DESIGN_LOCK" \
+            --point-lock "$POINT_LOCK" \
+            --calibration-lock "$CALIBRATION_LOCK" \
+            --output "$CALIBRATION_REPORT"
+
+      - name: Verify calibration governance
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(
+              Path(os.environ["CALIBRATION_REPORT"]).read_text(encoding="utf-8")
+          )
+          if report["point_model_family"] != "extra_trees":
+              raise SystemExit("wrong frozen Test point model")
+          if report["point_model_hyperparameters_changed"] is not False:
+              raise SystemExit("Test point hyperparameters changed during calibration")
+          if report["point_model_feature_contract_changed"] is not False:
+              raise SystemExit("Test feature contract changed during calibration")
+          if report["point_model_target_changed"] is not False:
+              raise SystemExit("Test target changed during calibration")
+          if report["calibration_used_to_change_point_model"] is not False:
+              raise SystemExit("Test calibration altered point model")
+          if report["calibration_split"]["target_values_used_to_choose_boundary"] is not False:
+              raise SystemExit("Test calibration split used target values")
+          if report["final_holdout_opened"] is not False:
+              raise SystemExit("Test final holdout was opened")
+          if report["final_holdout_score_labels_inspected"] is not False:
+              raise SystemExit("Test final holdout labels were inspected")
+          if report["final_holdout_predictions_generated"] is not False:
+              raise SystemExit("Test final holdout predictions were generated")
+          print("test_calibration_governance=passed")
+          print(
+              "ready_for_final_preregistration="
+              f"{report['readiness']['ready_for_final_preregistration']}"
+          )
+          print("final_holdout_opened=false")
+          PY
+
+      - name: Write calibration summary
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(
+              Path(os.environ["CALIBRATION_REPORT"]).read_text(encoding="utf-8")
+          )
+          split = report["calibration_split"]
+          point = report["point_metrics"]["calibration_check"]
+          macro = report["interval_macro"]
+          readiness = report["readiness"]
+          lines = [
+              "# Test historical calibration gate",
+              "",
+              f"- Calibration boundary: **{split['boundary_date']}**",
+              f"- Calibration fit matches: {split['fit_matches']}",
+              f"- Calibration check matches: {split['check_matches']}",
+              f"- Check macro checkpoint MAE: **{point['macro_checkpoint_mae']:.4f}**",
+              f"- Check overall MAE: **{point['overall']['mae']:.4f}**",
+              f"- 90% macro interval coverage: **{macro['90']['macro_coverage']:.2%}**",
+              f"- 90% macro mean width: {macro['90']['macro_mean_width']:.2f} runs",
+              f"- Ready for final preregistration: **{readiness['ready_for_final_preregistration']}**",
+              "- Final holdout opened: false",
+              "",
+              "## Calibration-check frozen checkpoints",
+          ]
+          for label, values in point["checkpoints"].items():
+              coverage = report["interval_check"][label]["90"]["coverage"]
+              width = report["interval_check"][label]["90"]["mean_width"]
+              lines.append(
+                  f"- {label}: point MAE {values['mae']:.4f}; "
+                  f"90% coverage {coverage:.2%}; mean 90% width {width:.2f}"
+              )
+          lines.extend(["", "## Terminal-reason diagnostics"])
+          for reason, values in point["terminal_reason_diagnostics"].items():
+              lines.append(
+                  f"- {reason}: MAE {values['mae']:.4f}; "
+                  f"matches {int(values['matches'])}"
+              )
+          Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text(
+              "\n".join(lines), encoding="utf-8"
+          )
+          PY
+
+      - name: Preserve Test calibration evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-calibration-gate-${{ github.run_id }}
+          retention-days: 90
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            reports/test_calibration_gate.json
+            reports/test_calibration_source_profile.json
+            data/features/test-calibration-${{ github.run_id }}/feature_manifest.json
+            data/raw/cricsheet/test/${{ env.SNAPSHOT_ID }}/source_manifest.json
+            data/processed/test-calibration-${{ github.run_id }}/dataset_manifest.json
+            config/cricsheet_test_snapshot_lock.json
+            config/test_split_lock.json
+            config/test_target_design_lock.json
+            config/test_point_model_lock.json
+            config/test_calibration_lock.json

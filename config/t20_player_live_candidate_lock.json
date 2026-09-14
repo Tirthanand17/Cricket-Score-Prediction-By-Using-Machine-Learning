@@ -1,0 +1,121 @@
+{
+  "candidate_id": "t20-player-live-extra-trees-v2-asof",
+  "status": "reproducibility-refreeze-before-final-holdout",
+  "dataset_sha256": "966b20e62138fe38e2112935080e29f6c48db3bb5fc15dc6c51cea61079c9391",
+  "feature_semantics_revision": "player-priors-strict-asof-before-date-v2",
+  "feature_contract": [
+    "current_runs",
+    "current_wickets",
+    "wickets_in_hand",
+    "legal_balls",
+    "balls_remaining",
+    "progress_fraction",
+    "current_run_rate",
+    "projected_score_current_rr",
+    "runs_last_6",
+    "runs_last_12",
+    "runs_last_18",
+    "wickets_last_12",
+    "dot_rate_last_12",
+    "boundary_rate_last_12",
+    "phase_code",
+    "recent_run_rate_6",
+    "recent_run_rate_12",
+    "recent_run_rate_18",
+    "momentum_6_vs_current",
+    "momentum_12_vs_current",
+    "resource_index",
+    "wicket_pressure",
+    "batter_prior_strike_rate",
+    "batter_prior_boundary_rate",
+    "batter_prior_experience",
+    "non_striker_prior_strike_rate",
+    "non_striker_prior_boundary_rate",
+    "non_striker_prior_experience",
+    "bowler_prior_economy",
+    "bowler_prior_dot_rate",
+    "bowler_prior_wicket_rate",
+    "bowler_prior_experience"
+  ],
+  "point_model": {
+    "name": "extra_trees",
+    "params": {
+      "n_estimators": 400,
+      "min_samples_leaf": 2,
+      "max_features": 0.85,
+      "bootstrap": false,
+      "random_state": 43
+    }
+  },
+  "training": {
+    "target": "remaining_runs",
+    "half_life_days": 730.0,
+    "fit_partitions": ["train", "tuning"],
+    "model_selection_after_lock": false
+  },
+  "execution_reproducibility": {
+    "training_jobs": 1,
+    "thread_environment": {
+      "OMP_NUM_THREADS": 1,
+      "OPENBLAS_NUM_THREADS": 1,
+      "MKL_NUM_THREADS": 1,
+      "NUMEXPR_NUM_THREADS": 1
+    },
+    "python_version": "3.12.14",
+    "dependency_constraints": "constraints/t20-frozen.txt",
+    "reason": "freeze execution determinism after independent pre-holdout rebuilds of the all-core candidate produced small calibration variation; no final-holdout predictions were generated"
+  },
+  "calibration_acceptance_gates": {
+    "overall_mae_max": 16.0,
+    "after_10_overs_mae_max": 15.0,
+    "after_15_overs_within_20_runs_min": 0.88,
+    "after_18_overs_within_20_runs_min": 0.97,
+    "interval_90_coverage_min": 0.88,
+    "interval_90_coverage_max": 0.92
+  },
+  "selection_evidence": {
+    "source": "reports/t20_player_variant_comparison_asof_v2.json",
+    "scope": "archived historical tuning data only; calibration and final holdout untouched",
+    "train_matches": 3100,
+    "tuning_matches": 655,
+    "winner": "global_state_plus_live_plus_player_extra_trees",
+    "runner_up": "global_state_plus_player_extra_trees",
+    "winner_overall_mae": 16.28226986996806,
+    "winner_within_20_runs": 0.7090916247884219,
+    "winner_after_6_overs_mae": 20.918206362883065,
+    "winner_after_10_overs_mae": 15.643265276625346,
+    "runner_up_overall_mae": 16.289329563554944,
+    "runner_up_within_20_runs": 0.7085405377035414,
+    "selection_reason": "lowest tuning MAE, highest tuning within-20, and lower MAE at 6 and 10 overs under corrected strict as-of player priors"
+  },
+  "uncertainty": {
+    "quantiles": [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95],
+    "model": "xgboost_quantile",
+    "params": {
+      "n_estimators": 650,
+      "learning_rate": 0.03,
+      "max_depth": 7,
+      "min_child_weight": 5,
+      "subsample": 0.88,
+      "colsample_bytree": 0.90,
+      "reg_alpha": 0.08,
+      "reg_lambda": 1.8,
+      "random_state": 42,
+      "tree_method": "hist"
+    },
+    "conformal_calibration_partition": "calibration"
+  },
+  "serving": {
+    "historical_team_venue_context_required": false,
+    "player_context_required": true,
+    "player_context_policy": "strictly-before-match-date and refreshed for each match date",
+    "required_player_fields": ["match_date", "batter_id", "non_striker_id", "bowler_id"]
+  },
+  "final_evaluation": {
+    "partition": "hidden-final-test",
+    "matches": 1142,
+    "exposure_policy": "one-shot blocked until deterministic artifact reproduction, artifact verification, calibration streaming parity, and walk-forward serving-parity gates pass",
+    "metric_definition_locked": true,
+    "predictions_generated": false
+  }
+}

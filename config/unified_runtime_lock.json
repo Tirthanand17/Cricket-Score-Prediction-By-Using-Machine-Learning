@@ -1,0 +1,45 @@
+{
+  "protocol": "unified-three-format-runtime-v1",
+  "created_after_format_integration_complete": true,
+  "base_integration_commit": "b6b8a74cf1736c69db788a01cbdf21918a72c7a0",
+  "scope": "runtime configuration, readiness reporting, format routing and dashboard/API consumption only",
+  "research_changes_allowed": false,
+  "model_retraining_allowed": false,
+  "model_reselection_allowed": false,
+  "hyperparameter_tuning_allowed": false,
+  "feature_contract_changes_allowed": false,
+  "calibration_method_changes_allowed": false,
+  "spent_holdout_reuse_allowed": false,
+  "formats": {
+    "T20": {
+      "prediction_endpoint": "/v1/predict/t20/innings-total",
+      "artifact_env": ["T20_MODEL_PATH"],
+      "optional_or_bundle_specific_context_env": ["T20_PLAYER_CONTEXT_PATH"],
+      "runtime_policy": "preserve existing validated T20 bundle behavior"
+    },
+    "ODI": {
+      "prediction_endpoint": "/v1/predict/odi/innings-total",
+      "artifact_env": ["ODI_MODEL_PATH", "ODI_CONTEXT_PATH"],
+      "runtime_policy": "validated 31-feature point model; calibrated intervals only at exact locked ODI checkpoints"
+    },
+    "TEST": {
+      "prediction_endpoint": "/v1/predict/test/innings-total",
+      "artifact_env": ["TEST_MODEL_PATH", "TEST_CONTEXT_PATH"],
+      "runtime_policy": "validated 20-feature point model and frozen intervals only at exact 20/40/60/80/100-over checkpoints"
+    }
+  },
+  "readiness_contract": {
+    "endpoint": "/v1/runtime/readiness",
+    "aggregate_ready_requires_all_formats": true,
+    "artifact_bytes_must_load_successfully": true,
+    "required_context_must_load_successfully": true,
+    "filesystem_paths_may_be_exposed": false,
+    "format_specific_failure_must_not_hide_other_format_status": true
+  },
+  "dashboard_contract": {
+    "historical_evidence_must_be_distinguished_from_runtime_readiness": true,
+    "generic_accuracy_claim_allowed": false,
+    "ODI_and_Test_may_not_be_labeled_future_studies": true,
+    "format_specific_prediction_constraints_must_be_visible": true
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "protocol": "odi-chronological-split-v1",
+  "created_before_score_model_training": true,
+  "created_before_final_holdout_open": true,
+  "source": {
+    "dataset": "odi",
+    "archive": "odis_json.zip",
+    "archive_sha256": "28350ee04a2ee710f959de939eb2240f737e684a2f7f93e00f3c2be26e4f415e",
+    "profile_workflow_run_id": 34807758357,
+    "profile_artifact_id": 10333348062,
+    "profile_artifact_digest": "sha256:faf7665c6539d2fbe6d4734f78eb59591298b0e52b2f266d13aa40d8469cc133"
+  },
+  "dataset_metadata": {
+    "matches": 3182,
+    "unique_dates": 2597,
+    "date_start": "2002-06-27",
+    "date_end": "2026-09-09",
+    "balls_per_over": 6,
+    "standard_50_over_matches": 3182,
+    "reduced_overs_matches": 0,
+    "missing_scheduled_overs": 0,
+    "male_matches": 2571,
+    "female_matches": 611,
+    "team_type": "international"
+  },
+  "split_policy": {
+    "method": "chronological whole-match split with same-date grouping",
+    "labels_used_to_choose_boundaries": false,
+    "fractions": {
+      "train": 0.65,
+      "tuning": 0.15,
+      "calibration": 0.10,
+      "final_holdout": 0.10
+    }
+  },
+  "splits": {
+    "train": {
+      "matches": 2069,
+      "date_start": "2002-06-27",
+      "date_end": "2019-10-05"
+    },
+    "tuning": {
+      "matches": 477,
+      "date_start": "2019-10-07",
+      "date_end": "2023-04-27"
+    },
+    "calibration": {
+      "matches": 319,
+      "date_start": "2023-04-29",
+      "date_end": "2024-12-08"
+    },
+    "final_holdout": {
+      "matches": 317,
+      "date_start": "2024-12-10",
+      "date_end": "2026-09-09",
+      "opened": true,
+      "model_predictions_generated": true,
+      "consumed": true,
+      "eligible_evaluated_matches": 279,
+      "evaluation_workflow_run_id": 34811582488,
+      "evaluation_artifact_id": 10334164800,
+      "evaluation_artifact_digest": "sha256:9a7939011d3555578277d5363cd4e38eaa86b84d76cbf2f6e4674df8164a6128",
+      "evaluation_protocol": "odi-final-holdout-evaluation-v1",
+      "final_gate_passed": true
+    }
+  },
+  "initial_model_scope": {
+    "innings": "first innings only",
+    "target": "continuous final first-innings runs",
+    "checkpoints_overs": [10, 20, 30, 40, 45],
+    "generic_accuracy_claim_allowed": false
+  },
+  "governance": {
+    "final_holdout_may_be_used_for_model_selection": false,
+    "final_holdout_may_be_opened_before_preregistration": false,
+    "same_day_history_allowed": false,
+    "future_history_allowed": false,
+    "final_holdout_is_consumed": true,
+    "final_holdout_may_be_reused_as_fresh_final_evidence": false
+  }
+}

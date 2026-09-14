@@ -1,0 +1,12 @@
+{
+  "dataset": "test",
+  "archive": "tests_json.zip",
+  "sha256": "6be466e44c109f5e6cb73577ae078f81bdbec786240081512f0e6e33cd1004f2",
+  "source": "Cricsheet",
+  "source_url": "https://cricsheet.org/downloads/tests_json.zip",
+  "profile_workflow_run_id": 34812460582,
+  "profile_artifact_id": 10334694905,
+  "profile_artifact_digest": "sha256:9b6591ef744042063cd59b9cfa7738842691d23060993c2f760a08ab3b7b0a97",
+  "locked_before_target_label_inspection": true,
+  "locked_before_model_training": true
+}

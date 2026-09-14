@@ -1,0 +1,122 @@
+name: t20-player-variants
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [benchmark/t20-player-variants]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: t20-player-variants-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      NUMEXPR_NUM_THREADS: "2"
+      PYTHONUNBUFFERED: "1"
+      SNAPSHOT_ID: github-${{ github.run_id }}
+      RAW_ROOT: data/raw/cricsheet
+      PROCESSED_DIR: data/processed/t20-player-variants
+      REPORT_DIR: reports
+      SNAPSHOT_LOCK: config/cricsheet_t20_snapshot_lock.json
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Validate research code
+        run: |
+          ruff check src tests scripts
+          pytest tests/unit/test_cricsheet_download.py tests/unit/test_player_history.py tests/unit/test_t20_features.py
+
+      - name: Download locked Cricsheet T20 snapshot
+        run: |
+          python scripts/download_cricsheet.py \
+            --dataset t20i \
+            --output-root "$RAW_ROOT" \
+            --snapshot-id "$SNAPSHOT_ID" \
+            --lock-file "$SNAPSHOT_LOCK" \
+            --extract
+
+      - name: Build normalized T20 dataset
+        run: |
+          python scripts/build_dataset.py \
+            --extracted-dir "$RAW_ROOT/t20i/$SNAPSHOT_ID/extracted" \
+            --output-dir "$PROCESSED_DIR" \
+            --match-types T20 IT20
+
+      - name: Compare player variants
+        run: |
+          python scripts/compare_t20_player_variants.py \
+            --data-dir "$PROCESSED_DIR" \
+            --output "$REPORT_DIR/t20_player_variant_comparison.json" \
+            --half-life-days 730
+
+      - name: Write summary
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          report_path = Path("reports/t20_player_variant_comparison.json")
+          manifest_path = Path(os.environ["RAW_ROOT"]) / "t20i" / os.environ["SNAPSHOT_ID"] / "source_manifest.json"
+          lines = [
+              "# T20 Player Variant Research",
+              "",
+              "Tuning-only comparison. Calibration and final holdout remain untouched.",
+              "",
+          ]
+          if manifest_path.exists():
+              manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+              lines.extend([
+                  f"- Dataset SHA-256: `{manifest['sha256']}`",
+                  f"- Dataset hash lock enforced: {manifest['sha256_locked']}",
+              ])
+          if report_path.exists():
+              report = json.loads(report_path.read_text(encoding="utf-8"))
+              lines.extend([
+                  f"- Train matches: {report.get('train_matches', 'n/a')}",
+                  f"- Tuning matches: {report.get('tuning_matches', 'n/a')}",
+                  f"- Calibration matches held back: {report.get('calibration_matches', 'n/a')}",
+                  f"- Hidden test matches: {report.get('hidden_test_matches', 'n/a')}",
+                  f"- Ranking by MAE: {', '.join(report.get('ranking_by_mae', []))}",
+                  f"- Ranking by within +/-20: {', '.join(report.get('ranking_by_within_20', []))}",
+                  f"- Ranking after 6 overs: {', '.join(report.get('ranking_after_6_overs_by_mae', []))}",
+                  f"- Ranking after 10 overs: {', '.join(report.get('ranking_after_10_overs_by_mae', []))}",
+              ])
+          summary.write_text("\n".join(lines), encoding="utf-8")
+          PY
+
+      - name: Upload variant provenance
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: t20-player-variants-${{ github.run_id }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            reports/t20_player_variant_comparison.json
+            data/raw/cricsheet/t20i/${{ env.SNAPSHOT_ID }}/source_manifest.json
+            config/cricsheet_t20_snapshot_lock.json

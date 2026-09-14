@@ -1,0 +1,233 @@
+name: odi-production-artifact
+
+on:
+  push:
+    branches: [feature/production-format-integration]
+    paths:
+      - "config/RUN_ODI_PRODUCTION_ARTIFACT.txt"
+  workflow_dispatch:
+    inputs:
+      before_date:
+        description: "Prediction date; context uses strictly earlier ODI matches"
+        required: true
+        default: "2026-09-14"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: odi-production-artifact
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      PYTHONUNBUFFERED: "1"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+      SNAPSHOT_ID: odi-production-${{ github.run_id }}
+      RAW_ROOT: data/raw/cricsheet
+      DATA_DIR: data/processed/odi-production-${{ github.run_id }}
+      FEATURE_DIR: data/features/odi-production-${{ github.run_id }}
+      OUTPUT_DIR: artifacts/odi-production-${{ github.run_id }}
+      PROFILE_PATH: reports/odi_production_source_profile.json
+      SNAPSHOT_LOCK: config/cricsheet_odi_snapshot_lock.json
+      SPLIT_LOCK: config/odi_split_lock.json
+      DESIGN_LOCK: config/odi_model_design_lock.json
+      PREREGISTRATION: config/odi_final_evaluation_preregistration.json
+      FINAL_RESULT: config/odi_final_evaluation_result.json
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Resolve serving context date
+        env:
+          REQUESTED_BEFORE_DATE: ${{ github.event.inputs.before_date }}
+        run: |
+          if [ -n "$REQUESTED_BEFORE_DATE" ]; then
+            echo "SERVING_BEFORE_DATE=$REQUESTED_BEFORE_DATE" >> "$GITHUB_ENV"
+          else
+            echo "SERVING_BEFORE_DATE=2026-09-14" >> "$GITHUB_ENV"
+          fi
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[api,dev]"
+          python -m pip check
+
+      - name: Validate ODI production serving code
+        run: |
+          ruff check \
+            src/cricket_predictor/features/odi_context_store.py \
+            src/cricket_predictor/modeling/odi_serving.py \
+            src/cricket_predictor/service/odi_predictor.py \
+            scripts/build_odi_production_training_features.py \
+            scripts/build_odi_production_model.py \
+            scripts/build_odi_serving_context.py \
+            scripts/verify_odi_production_locks.py \
+            tests/unit/test_odi_serving.py \
+            tests/unit/test_odi_serving_context.py \
+            backend/tests/test_odi_api_serving.py \
+            backend/tests/test_model_registry.py
+          pytest -q \
+            tests/unit/test_odi_serving.py \
+            tests/unit/test_odi_serving_context.py \
+            backend/tests/test_odi_api_serving.py \
+            backend/tests/test_model_registry.py
+
+      - name: Materialize exact locked ODI source
+        run: |
+          python scripts/download_cricsheet.py \
+            --dataset odi \
+            --output-root "$RAW_ROOT" \
+            --snapshot-id "$SNAPSHOT_ID" \
+            --lock-file "$SNAPSHOT_LOCK" \
+            --extract
+
+      - name: Build exact normalized ODI dataset
+        run: |
+          python scripts/build_dataset.py \
+            --extracted-dir "$RAW_ROOT/odi/$SNAPSHOT_ID/extracted" \
+            --output-dir "$DATA_DIR" \
+            --match-types ODI
+
+      - name: Reproduce locked ODI metadata
+        run: |
+          python scripts/profile_odi_dataset.py \
+            --data-dir "$DATA_DIR" \
+            --output "$PROFILE_PATH"
+          python scripts/verify_odi_production_locks.py \
+            --source-manifest "$RAW_ROOT/odi/$SNAPSHOT_ID/source_manifest.json" \
+            --profile "$PROFILE_PATH" \
+            --snapshot-lock "$SNAPSHOT_LOCK" \
+            --split-lock "$SPLIT_LOCK" \
+            --final-result "$FINAL_RESULT"
+
+      - name: Rebuild only frozen train and tuning features
+        run: |
+          python scripts/build_odi_production_training_features.py \
+            --data-dir "$DATA_DIR" \
+            --split-lock "$SPLIT_LOCK" \
+            --output-dir "$FEATURE_DIR"
+
+      - name: Build validated ODI model bundle
+        run: |
+          mkdir -p "$OUTPUT_DIR"
+          python scripts/build_odi_production_model.py \
+            --feature-dir "$FEATURE_DIR" \
+            --design-lock "$DESIGN_LOCK" \
+            --preregistration "$PREREGISTRATION" \
+            --final-result "$FINAL_RESULT" \
+            --output-model "$OUTPUT_DIR/odi-model.joblib" \
+            --output-manifest "$OUTPUT_DIR/odi-model-manifest.json"
+
+      - name: Build strict-prior ODI serving context
+        run: |
+          python scripts/build_odi_serving_context.py \
+            --data-dir "$DATA_DIR" \
+            --before-date "$SERVING_BEFORE_DATE" \
+            --snapshot-lock "$SNAPSHOT_LOCK" \
+            --output-context "$OUTPUT_DIR/odi-context.joblib" \
+            --output-manifest "$OUTPUT_DIR/odi-context-manifest.json"
+
+      - name: Verify deployable ODI artifact pair
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          from cricket_predictor.features.odi_context_store import (
+              load_odi_serving_context_store,
+          )
+          from cricket_predictor.modeling.odi_serving import load_odi_bundle
+
+          root = Path(os.environ["OUTPUT_DIR"])
+          bundle = load_odi_bundle(root / "odi-model.joblib")
+          context = load_odi_serving_context_store(root / "odi-context.joblib")
+          model_manifest = json.loads(
+              (root / "odi-model-manifest.json").read_text(encoding="utf-8")
+          )
+          context_manifest = json.loads(
+              (root / "odi-context-manifest.json").read_text(encoding="utf-8")
+          )
+
+          if len(bundle.features) != 31:
+              raise SystemExit("ODI deployable bundle does not have 31 features")
+          if context.before_date != os.environ["SERVING_BEFORE_DATE"]:
+              raise SystemExit("ODI context date does not match requested serving date")
+          if bundle.source_archive_sha256 != context_manifest["source_archive_sha256"]:
+              raise SystemExit("ODI model/context source provenance mismatch")
+          if model_manifest["calibration_rows_loaded_for_fitting"] is not False:
+              raise SystemExit("ODI production model incorrectly loaded calibration for fitting")
+          if model_manifest["final_holdout_rows_loaded_for_fitting"] is not False:
+              raise SystemExit("ODI production model incorrectly loaded final rows for fitting")
+          if model_manifest["final_holdout_used_for_selection_or_tuning"] is not False:
+              raise SystemExit("ODI production model reused final holdout for selection")
+          print("odi_production_artifact_pair=verified")
+          print(f"model_version={bundle.version}")
+          print(f"feature_count={len(bundle.features)}")
+          print(f"context_before={context.before_date}")
+          PY
+
+      - name: Write ODI production summary
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path(os.environ["OUTPUT_DIR"])
+          model = json.loads((root / "odi-model-manifest.json").read_text())
+          context = json.loads((root / "odi-context-manifest.json").read_text())
+          lines = [
+              "# ODI production artifact",
+              "",
+              f"- Model version: **{model['model_version']}**",
+              f"- Frozen feature count: **{model['feature_count']}**",
+              f"- Training partitions: {', '.join(model['training_partitions_used'])}",
+              f"- Training matches: {model['training_matches']}",
+              f"- Sampled fitting rows: {model['training_rows_sampled']}",
+              f"- Context before: **{context['context_before']}**",
+              f"- Latest source date included: {context['latest_included_match_date']}",
+              "- Calibration/final rows used for point-model fitting: **false**",
+              "- Final holdout reused for tuning/selection: **false**",
+              "- ODI uncertainty: checkpoint-only (10/20/30/40/45 overs)",
+          ]
+          Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text(
+              "\n".join(lines), encoding="utf-8"
+          )
+          PY
+
+      - name: Preserve ODI production artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: odi-production-artifact-${{ github.run_id }}
+          retention-days: 90
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            artifacts/odi-production-${{ github.run_id }}/odi-model.joblib
+            artifacts/odi-production-${{ github.run_id }}/odi-context.joblib
+            artifacts/odi-production-${{ github.run_id }}/odi-model-manifest.json
+            artifacts/odi-production-${{ github.run_id }}/odi-context-manifest.json
+            reports/odi_production_source_profile.json
+            data/features/odi-production-${{ github.run_id }}/feature_manifest.json
+            data/raw/cricsheet/odi/${{ env.SNAPSHOT_ID }}/source_manifest.json
+            data/processed/odi-production-${{ github.run_id }}/dataset_manifest.json
+            config/cricsheet_odi_snapshot_lock.json
+            config/odi_split_lock.json
+            config/odi_model_design_lock.json
+            config/odi_final_evaluation_preregistration.json
+            config/odi_final_evaluation_result.json

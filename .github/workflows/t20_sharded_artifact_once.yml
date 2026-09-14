@@ -1,0 +1,313 @@
+name: t20-sharded-artifact-once
+
+on:
+  push:
+    branches: [benchmark/t20-final-holdout-once]
+    paths:
+      - ".github/workflows/t20_sharded_artifact_once.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: t20-sharded-artifact-once-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+      PYTHONUNBUFFERED: "1"
+      SNAPSHOT_ID: deterministic-${{ github.run_id }}
+      RAW_ROOT: data/raw/cricsheet
+      PROCESSED_DIR: data/processed/t20-deterministic-artifact
+      PORTABLE_DIR_A: models/t20-player-live-v2-repro-a
+      PORTABLE_DIR_B: models/t20-player-live-v2-repro-b
+      REPORT_A: reports/t20_player_live_repro_a.json
+      REPORT_B: reports/t20_player_live_repro_b.json
+      FINGERPRINT_A: reports/t20_reproducibility_fingerprint_a.json
+      REPRO_OUTPUT: reports/t20_reproducibility_gate.json
+      PARITY_OUTPUT: reports/t20_walk_forward_context_parity_deterministic.json
+      STREAMING_OUTPUT: reports/t20_portable_streaming_parity_deterministic.json
+      SNAPSHOT_LOCK: config/cricsheet_t20_snapshot_lock.json
+      CANDIDATE_LOCK: config/t20_player_live_candidate_lock.json
+      CONTEXT_LOCK: config/t20_walk_forward_context_lock.json
+      CONSTRAINTS: constraints/t20-frozen.txt
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up frozen Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.14"
+          cache: pip
+
+      - name: Install frozen project environment
+        run: |
+          python -m pip install pip==26.2.1
+          pip install -e ".[api,dev]" -c "$CONSTRAINTS"
+          python -m pip check
+          python - <<'PY'
+          import importlib.metadata as md
+          import sys
+          from pathlib import Path
+
+          if sys.version.split()[0] != "3.12.14":
+              raise SystemExit(f"python drift: {sys.version.split()[0]}")
+          for raw in Path("constraints/t20-frozen.txt").read_text(encoding="utf-8").splitlines():
+              line = raw.strip()
+              if not line or line.startswith("#"):
+                  continue
+              name, expected = line.split("==", 1)
+              observed = md.version(name)
+              if observed != expected:
+                  raise SystemExit(
+                      f"dependency drift {name}: expected={expected} observed={observed}"
+                  )
+          print("frozen_environment=passed")
+          PY
+
+      - name: Verify code and frozen locks
+        run: |
+          ruff check src tests scripts
+          pytest -q \
+            tests/unit/test_portable_model.py \
+            tests/unit/test_player_history.py \
+            tests/unit/test_player_walk_forward.py \
+            tests/unit/test_predictor_serving.py \
+            backend/tests/test_model_loading.py
+          python scripts/verify_t20_candidate_lock.py \
+            --candidate-lock "$CANDIDATE_LOCK" \
+            --dataset-lock "$SNAPSHOT_LOCK"
+          python scripts/verify_t20_walk_forward_context_lock.py \
+            --context-lock "$CONTEXT_LOCK" \
+            --candidate-lock "$CANDIDATE_LOCK" \
+            --dataset-lock "$SNAPSHOT_LOCK"
+
+      - name: Materialize exact locked Cricsheet source
+        run: |
+          python scripts/download_cricsheet.py \
+            --dataset t20i \
+            --output-root "$RAW_ROOT" \
+            --snapshot-id "$SNAPSHOT_ID" \
+            --lock-file "$SNAPSHOT_LOCK" \
+            --extract
+
+      - name: Build normalized locked T20 dataset
+        run: |
+          python scripts/build_dataset.py \
+            --extracted-dir "$RAW_ROOT/t20i/$SNAPSHOT_ID/extracted" \
+            --output-dir "$PROCESSED_DIR" \
+            --match-types T20 IT20
+
+      - name: Reconfirm walk-forward feature parity without final predictions
+        run: |
+          python scripts/validate_t20_walk_forward_context.py \
+            --data-dir "$PROCESSED_DIR" \
+            --output "$PARITY_OUTPUT"
+
+      - name: Train deterministic reproduction A
+        run: |
+          python scripts/train_t20_player_live_candidate.py \
+            --data-dir "$PROCESSED_DIR" \
+            --portable-output-dir "$PORTABLE_DIR_A" \
+            --no-joblib \
+            --report-output "$REPORT_A"
+
+      - name: Freeze reproduction A fingerprint and release its model files
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import shutil
+          from pathlib import Path
+
+          from cricket_predictor.modeling.portable import verify_t20_portable_bundle
+
+          root = Path(os.environ["PORTABLE_DIR_A"])
+          manifest = verify_t20_portable_bundle(root)
+          report = json.loads(Path(os.environ["REPORT_A"]).read_text(encoding="utf-8"))
+
+          stable_manifest = dict(manifest)
+          stable_manifest.pop("model_version", None)
+          stable_report = dict(report)
+          stable_report.pop("generated_at_utc", None)
+          stable_report.pop("model_version", None)
+
+          fingerprint = {
+              "manifest_without_dynamic_model_version": stable_manifest,
+              "report_without_dynamic_metadata": stable_report,
+              "final_holdout_predictions_generated": False,
+          }
+          output = Path(os.environ["FINGERPRINT_A"])
+          output.parent.mkdir(parents=True, exist_ok=True)
+          output.write_text(json.dumps(fingerprint, indent=2, sort_keys=True), encoding="utf-8")
+          print(f"reproduction_a_package_bytes={manifest['package_bytes']}")
+          print("final_holdout_predictions=0")
+          shutil.rmtree(root)
+          PY
+
+      - name: Train deterministic reproduction B
+        run: |
+          python scripts/train_t20_player_live_candidate.py \
+            --data-dir "$PROCESSED_DIR" \
+            --portable-output-dir "$PORTABLE_DIR_B" \
+            --no-joblib \
+            --report-output "$REPORT_B"
+
+      - name: Require exact A-B reproduction and calibration acceptance gates
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          from cricket_predictor.features.t20 import T20_PLAYER_LIVE_FEATURES
+          from cricket_predictor.modeling.portable import verify_t20_portable_bundle
+
+          root = Path(os.environ["PORTABLE_DIR_B"])
+          manifest = verify_t20_portable_bundle(root)
+          report = json.loads(Path(os.environ["REPORT_B"]).read_text(encoding="utf-8"))
+          parity = json.loads(Path(os.environ["PARITY_OUTPUT"]).read_text(encoding="utf-8"))
+          lock = json.loads(Path(os.environ["CANDIDATE_LOCK"]).read_text(encoding="utf-8"))
+          repro_a = json.loads(Path(os.environ["FINGERPRINT_A"]).read_text(encoding="utf-8"))
+
+          if manifest["format_version"] != 2:
+              raise SystemExit("expected portable format v2")
+          if manifest["features"] != list(T20_PLAYER_LIVE_FEATURES):
+              raise SystemExit("artifact feature contract drifted")
+          point = manifest["point_models"]["extra_trees"]
+          if point["serializer"] != "joblib-tree-shards":
+              raise SystemExit("Extra Trees was not sharded")
+          if point["n_estimators"] != 400 or len(point["trees"]) != 400:
+              raise SystemExit("Extra Trees shard count drifted")
+          if report["hidden_test_matches"] != 1142:
+              raise SystemExit("hidden final-test count drifted")
+          if "final holdout not predicted" not in report["scope"]:
+              raise SystemExit("deterministic build exposed final holdout")
+          if parity["parity"] != "passed" or float(parity["max_absolute_feature_delta"]) != 0.0:
+              raise SystemExit("walk-forward serving parity failed")
+          if parity["final_holdout_predictions_generated"] is not False:
+              raise SystemExit("parity validation exposed final holdout")
+
+          stable_manifest = dict(manifest)
+          stable_manifest.pop("model_version", None)
+          stable_report = dict(report)
+          stable_report.pop("generated_at_utc", None)
+          stable_report.pop("model_version", None)
+          if stable_manifest != repro_a["manifest_without_dynamic_model_version"]:
+              raise SystemExit("deterministic reproduction failed: component manifest/hash drift")
+          if stable_report != repro_a["report_without_dynamic_metadata"]:
+              raise SystemExit("deterministic reproduction failed: calibration report drift")
+
+          gates = lock["calibration_acceptance_gates"]
+          point_report = report["point_calibration_diagnostics"]["point"]
+          checkpoints = report["point_calibration_diagnostics"]["at_fixed_checkpoints"]
+          coverage_90 = float(report["interval_calibration_fit"]["interval_90"]["coverage"])
+          observed = {
+              "overall_mae": float(point_report["mae"]),
+              "after_10_overs_mae": float(checkpoints["after_10_overs"]["mae"]),
+              "after_15_overs_within_20_runs": float(checkpoints["after_15_overs"]["within_20_runs"]),
+              "after_18_overs_within_20_runs": float(checkpoints["after_18_overs"]["within_20_runs"]),
+              "interval_90_coverage": coverage_90,
+          }
+          if observed["overall_mae"] > float(gates["overall_mae_max"]):
+              raise SystemExit("calibration gate failed: overall MAE")
+          if observed["after_10_overs_mae"] > float(gates["after_10_overs_mae_max"]):
+              raise SystemExit("calibration gate failed: 10-over MAE")
+          if observed["after_15_overs_within_20_runs"] < float(gates["after_15_overs_within_20_runs_min"]):
+              raise SystemExit("calibration gate failed: 15-over within-20")
+          if observed["after_18_overs_within_20_runs"] < float(gates["after_18_overs_within_20_runs_min"]):
+              raise SystemExit("calibration gate failed: 18-over within-20")
+          if not (
+              float(gates["interval_90_coverage_min"])
+              <= observed["interval_90_coverage"]
+              <= float(gates["interval_90_coverage_max"])
+          ):
+              raise SystemExit("calibration gate failed: 90% interval coverage")
+
+          result = {
+              "status": "passed",
+              "exact_component_hash_reproduction": True,
+              "exact_calibration_report_reproduction": True,
+              "package_bytes": int(manifest["package_bytes"]),
+              "model_version_b": str(manifest["model_version"]),
+              "observed_calibration_gates": observed,
+              "final_holdout_predictions_generated": False,
+          }
+          output = Path(os.environ["REPRO_OUTPUT"])
+          output.parent.mkdir(parents=True, exist_ok=True)
+          output.write_text(json.dumps(result, indent=2, sort_keys=True), encoding="utf-8")
+          print(json.dumps(result, indent=2, sort_keys=True))
+          PY
+
+      - name: Prove sharded streaming inference on calibration only
+        run: |
+          python scripts/validate_t20_portable_streaming.py \
+            --data-dir "$PROCESSED_DIR" \
+            --portable-model-dir "$PORTABLE_DIR_B" \
+            --reference-report "$REPORT_B" \
+            --output "$STREAMING_OUTPUT"
+
+      - name: Write build summary
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          manifest = json.loads((Path(os.environ["PORTABLE_DIR_B"]) / "manifest.json").read_text(encoding="utf-8"))
+          report = json.loads(Path(os.environ["REPORT_B"]).read_text(encoding="utf-8"))
+          streaming = json.loads(Path(os.environ["STREAMING_OUTPUT"]).read_text(encoding="utf-8"))
+          repro = json.loads(Path(os.environ["REPRO_OUTPUT"]).read_text(encoding="utf-8"))
+          point = manifest["point_models"]["extra_trees"]
+          tree_bytes = [int(record["bytes"]) for record in point["trees"]]
+          lines = [
+              "# Deterministic Memory-bounded Frozen T20 Artifact",
+              "",
+              "The 1,142-match final chronological holdout remains unopened.",
+              "",
+              f"- Model: {manifest['model_version']}",
+              f"- Portable format: v{manifest['format_version']}",
+              f"- Features: {len(manifest['features'])}",
+              f"- Extra Trees shards: {len(tree_bytes)}",
+              f"- Largest tree shard MiB: {max(tree_bytes) / 1024 / 1024:.2f}",
+              f"- Total package MiB: {manifest['package_bytes'] / 1024 / 1024:.2f}",
+              f"- Calibration MAE: {report['point_calibration_diagnostics']['point']['mae']:.4f}",
+              f"- Exact A/B model hash reproduction: {repro['exact_component_hash_reproduction']}",
+              f"- Exact A/B calibration reproduction: {repro['exact_calibration_report_reproduction']}",
+              f"- Streaming parity: {streaming['status']}",
+              "- Final holdout predictions: 0",
+          ]
+          Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text("\n".join(lines), encoding="utf-8")
+          PY
+
+      - name: Preserve deterministic package and evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: t20-deterministic-artifact-${{ github.run_id }}
+          retention-days: 30
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            models/t20-player-live-v2-repro-b/
+            reports/t20_player_live_repro_a.json
+            reports/t20_player_live_repro_b.json
+            reports/t20_reproducibility_fingerprint_a.json
+            reports/t20_reproducibility_gate.json
+            reports/t20_walk_forward_context_parity_deterministic.json
+            reports/t20_portable_streaming_parity_deterministic.json
+            constraints/t20-frozen.txt
+            config/t20_player_live_candidate_lock.json
+            config/t20_walk_forward_context_lock.json
+            config/cricsheet_t20_snapshot_lock.json
+            config/t20_final_holdout_evaluation_lock.json
+            data/raw/cricsheet/t20i/${{ env.SNAPSHOT_ID }}/source_manifest.json
+            data/processed/t20-deterministic-artifact/dataset_manifest.json

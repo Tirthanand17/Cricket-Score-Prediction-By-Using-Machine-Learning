@@ -1,0 +1,149 @@
+name: test-target-profile
+
+on:
+  push:
+    branches: [feature/test-historical-research]
+    paths:
+      - "config/RUN_TEST_TARGET_PROFILE.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-target-profile
+  cancel-in-progress: true
+
+jobs:
+  profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PYTHONUNBUFFERED: "1"
+      SNAPSHOT_ID: test-target-${{ github.run_id }}
+      RAW_ROOT: data/raw/cricsheet
+      DATA_DIR: data/processed/test-target-${{ github.run_id }}
+      SOURCE_PROFILE_PATH: reports/test_source_profile_reproduced.json
+      PROFILE_PATH: reports/test_target_profile.json
+      SNAPSHOT_LOCK: config/cricsheet_test_snapshot_lock.json
+      SPLIT_LOCK: config/test_split_lock.json
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          python -m pip check
+
+      - name: Validate target-profile code before target inspection
+        run: |
+          ruff check scripts/profile_test_targets.py tests/unit/test_test_target_profile.py
+          pytest -q tests/unit/test_test_target_profile.py tests/unit/test_cricsheet_download.py tests/unit/test_cricsheet_parser.py
+
+      - name: Materialize exact locked Test source
+        run: |
+          python scripts/download_cricsheet.py \
+            --dataset test \
+            --output-root "$RAW_ROOT" \
+            --snapshot-id "$SNAPSHOT_ID" \
+            --lock-file "$SNAPSHOT_LOCK" \
+            --extract
+
+      - name: Build exact normalized Test dataset
+        run: |
+          python scripts/build_dataset.py \
+            --extracted-dir "$RAW_ROOT/test/$SNAPSHOT_ID/extracted" \
+            --output-dir "$DATA_DIR" \
+            --match-types Test
+
+      - name: Reproduce label-blind source profile
+        run: |
+          python scripts/profile_test_dataset.py \
+            --data-dir "$DATA_DIR" \
+            --output "$SOURCE_PROFILE_PATH"
+
+      - name: Verify locked source and split before target inspection
+        run: |
+          python scripts/verify_test_research_locks.py \
+            --source-manifest "$RAW_ROOT/test/$SNAPSHOT_ID/source_manifest.json" \
+            --profile "$SOURCE_PROFILE_PATH" \
+            --snapshot-lock "$SNAPSHOT_LOCK" \
+            --split-lock "$SPLIT_LOCK"
+
+      - name: Profile train tuning calibration target structure only
+        run: |
+          python scripts/profile_test_targets.py \
+            --data-dir "$DATA_DIR" \
+            --split-lock "$SPLIT_LOCK" \
+            --output "$PROFILE_PATH"
+
+      - name: Verify final holdout remains closed
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          profile = json.loads(Path(os.environ["PROFILE_PATH"]).read_text(encoding="utf-8"))
+          if profile["final_holdout_opened"] is not False:
+              raise SystemExit("Test final holdout was opened")
+          if profile["final_holdout_score_labels_inspected"] is not False:
+              raise SystemExit("Test final labels were inspected")
+          if profile["model_training_performed"] is not False:
+              raise SystemExit("Test model training occurred before target lock")
+          if profile["target_locked"] is not False:
+              raise SystemExit("Target was locked inside the profiling run")
+          print("test_prefinal_target_profile_gate=passed")
+          PY
+
+      - name: Write target-profile summary
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          p = json.loads(Path(os.environ["PROFILE_PATH"]).read_text(encoding="utf-8"))
+          overall = p["overall"]
+          candidate = p["model_candidate_population"]["overall"]
+          lines = [
+              "# Test pre-final target profile",
+              "",
+              f"- Pre-final first innings: **{p['prefinal_matches']}**",
+              f"- Terminations: {overall['termination_counts']}",
+              f"- Score-model candidate innings: **{candidate['matches']}**",
+              f"- Final-runs median / p90: {candidate['final_runs']['p50']:.1f} / {candidate['final_runs']['p90']:.1f}",
+              "- Final holdout opened: false",
+              "- Model training performed: false",
+              "",
+              "## Active score-model population after fixed checkpoints",
+          ]
+          for overs, values in candidate["checkpoint_availability"].items():
+              lines.append(
+                  f"- {overs} overs: {values['active_after_checkpoint_matches']} "
+                  f"({values['active_after_checkpoint_fraction']:.2%})"
+              )
+          Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text("\n".join(lines), encoding="utf-8")
+          PY
+
+      - name: Preserve pre-final target evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-target-profile-${{ github.run_id }}
+          retention-days: 90
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            reports/test_source_profile_reproduced.json
+            reports/test_target_profile.json
+            data/raw/cricsheet/test/${{ env.SNAPSHOT_ID }}/source_manifest.json
+            data/processed/test-target-${{ github.run_id }}/dataset_manifest.json
+            config/cricsheet_test_snapshot_lock.json
+            config/test_split_lock.json

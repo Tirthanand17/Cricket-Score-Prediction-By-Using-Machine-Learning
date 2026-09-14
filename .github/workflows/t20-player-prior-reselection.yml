@@ -1,0 +1,126 @@
+name: t20-player-prior-reselection
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [benchmark/t20-player-prior-reselection]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: t20-player-prior-reselection-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PYTHONUNBUFFERED: "1"
+      SNAPSHOT_ID: player-reselection-${{ github.run_id }}
+      RAW_ROOT: data/raw/cricsheet
+      PROCESSED_DIR: data/processed/t20-player-prior-reselection
+      SNAPSHOT_LOCK: config/cricsheet_t20_snapshot_lock.json
+      REPORT_OUTPUT: reports/t20_player_variant_comparison_asof_v2.json
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install project
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Lint and test corrected player-prior semantics
+        run: |
+          ruff check src tests scripts
+          pytest -q \
+            tests/unit/test_player_history.py \
+            tests/unit/test_player_walk_forward.py
+
+      - name: Materialize exact locked Cricsheet source
+        run: |
+          python scripts/download_cricsheet.py \
+            --dataset t20i \
+            --output-root "$RAW_ROOT" \
+            --snapshot-id "$SNAPSHOT_ID" \
+            --lock-file "$SNAPSHOT_LOCK" \
+            --extract
+
+      - name: Build normalized locked T20 dataset
+        run: |
+          python scripts/build_dataset.py \
+            --extracted-dir "$RAW_ROOT/t20i/$SNAPSHOT_ID/extracted" \
+            --output-dir "$PROCESSED_DIR" \
+            --match-types T20 IT20
+
+      - name: Compare corrected player-prior candidates on tuning only
+        run: |
+          python scripts/compare_t20_player_variants.py \
+            --data-dir "$PROCESSED_DIR" \
+            --output "$REPORT_OUTPUT"
+
+      - name: Guard calibration and final holdout from model selection
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(Path(os.environ["REPORT_OUTPUT"]).read_text(encoding="utf-8"))
+          scope = str(report.get("scope", ""))
+          if "tuning data only" not in scope:
+              raise SystemExit("candidate comparison scope is not tuning-only")
+          if int(report["hidden_test_matches"]) != 1142:
+              raise SystemExit("hidden final-test match count drifted")
+          if int(report["calibration_matches"]) <= 0:
+              raise SystemExit("calibration partition was not preserved")
+          print(f"ranking_by_mae={report['ranking_by_mae']}")
+          print(f"ranking_by_within_20={report['ranking_by_within_20']}")
+          print(f"hidden_test_matches={report['hidden_test_matches']}")
+          PY
+
+      - name: Write comparison summary
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(Path(os.environ["REPORT_OUTPUT"]).read_text(encoding="utf-8"))
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          lines = [
+              "# Corrected T20 Player-Prior Reselection",
+              "",
+              "Player-prior semantics: strict as-of history before match date.",
+              "Calibration and final holdout were not used for candidate selection.",
+              "",
+              f"- Ranking by tuning MAE: {report['ranking_by_mae']}",
+              f"- Ranking by tuning within +/-20: {report['ranking_by_within_20']}",
+              f"- Ranking after 6 overs: {report['ranking_after_6_overs_by_mae']}",
+              f"- Ranking after 10 overs: {report['ranking_after_10_overs_by_mae']}",
+              f"- Calibration matches preserved: {report['calibration_matches']}",
+              f"- Hidden final-test matches preserved: {report['hidden_test_matches']}",
+          ]
+          summary.write_text("\n".join(lines), encoding="utf-8")
+          PY
+
+      - name: Preserve corrected tuning comparison
+        uses: actions/upload-artifact@v4
+        with:
+          name: t20-player-prior-reselection-${{ github.run_id }}
+          retention-days: 30
+          if-no-files-found: error
+          path: |
+            reports/t20_player_variant_comparison_asof_v2.json
+            config/cricsheet_t20_snapshot_lock.json
+            data/raw/cricsheet/t20i/${{ env.SNAPSHOT_ID }}/source_manifest.json
+            data/processed/t20-player-prior-reselection/dataset_manifest.json

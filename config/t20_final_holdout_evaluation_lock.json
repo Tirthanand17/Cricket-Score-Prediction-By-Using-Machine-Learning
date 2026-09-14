@@ -1,0 +1,97 @@
+{
+  "protocol": "t20-final-holdout-one-shot-v1",
+  "created_before_final_holdout_open": true,
+  "final_holdout_expected_matches": 1142,
+  "post_holdout_model_selection_allowed": false,
+  "generic_90_percent_accuracy_claim_allowed": false,
+  "dataset": {
+    "source": "Cricsheet T20/IT20 locked snapshot",
+    "archive_sha256": "966b20e62138fe38e2112935080e29f6c48db3bb5fc15dc6c51cea61079c9391",
+    "normalized_source_matches": 5700
+  },
+  "frozen_artifact": {
+    "source_workflow_run_id": 34803768757,
+    "source_commit_sha": "0c299d5d1f6052cec8a6982571f4de5ea5dca43e",
+    "artifact_id": 10332028954,
+    "artifact_name": "t20-deterministic-artifact-34803768757",
+    "artifact_digest": "sha256:f8a7d4fd13d144177ee81fd6160221b398eecf3f5d333bf5a9535a77cc86e1bb",
+    "model_version": "t20-player-live-frozen-20260914T041655Z",
+    "package_bytes": 4685356243,
+    "feature_count": 32,
+    "portable_format_version": 2
+  },
+  "pre_holdout_reproducibility": {
+    "python_version": "3.12.14",
+    "dependency_constraints": "constraints/t20-frozen.txt",
+    "training_threads": 1,
+    "exact_a_b_component_hash_reproduction": true,
+    "exact_a_b_calibration_report_reproduction": true,
+    "walk_forward_player_feature_max_absolute_delta": 0.0,
+    "streaming_calibration_parity": true,
+    "final_holdout_predictions_generated": false,
+    "calibration_observed": {
+      "overall_mae": 15.544804300936931,
+      "overall_within_20_runs": 0.7173759116335057,
+      "after_6_overs_mae": 19.324436815562937,
+      "after_10_overs_mae": 14.31759355949409,
+      "after_10_overs_within_30_runs": 0.9072164948453608,
+      "after_15_overs_within_20_runs": 0.9042553191489362,
+      "after_18_overs_within_20_runs": 0.984304932735426,
+      "interval_90_coverage": 0.9026587835445726
+    }
+  },
+  "pre_exposure_attempts": [
+    {
+      "workflow_run_id": 34805854513,
+      "head_commit_sha": "c05033b1a315892664e66cf9618de612732fd979",
+      "status": "failed-before-artifact-identity-check",
+      "failure_reason": "artifact metadata output parent directory did not exist before shell redirection",
+      "model_downloaded": false,
+      "normalized_final_dataset_built": false,
+      "final_holdout_predictions_generated": false,
+      "final_holdout_metrics_generated": false,
+      "model_or_metric_definition_changed_after_failure": false,
+      "operational_fix_only": "create artifact metadata output parent directory before GitHub artifact metadata request"
+    }
+  ],
+  "reporting": {
+    "primary_metric": "mae",
+    "secondary_metrics": [
+      "rmse",
+      "median_absolute_error",
+      "p90_absolute_error",
+      "p95_absolute_error",
+      "within_5_runs",
+      "within_10_runs",
+      "within_15_runs",
+      "within_20_runs",
+      "within_25_runs",
+      "within_30_runs"
+    ],
+    "required_breakdowns": [
+      "powerplay",
+      "middle",
+      "death",
+      "after_6_overs",
+      "after_10_overs",
+      "after_15_overs",
+      "after_18_overs"
+    ]
+  },
+  "preregistered_targets": {
+    "after_10_overs_within_30_runs": {
+      "minimum": 0.9
+    },
+    "after_15_overs_within_20_runs": {
+      "minimum": 0.9
+    },
+    "after_18_overs_within_20_runs": {
+      "minimum": 0.9
+    },
+    "interval_90_coverage": {
+      "minimum": 0.88,
+      "maximum": 0.92
+    }
+  },
+  "claim_rule": "Always name the run tolerance, interval coverage, and innings checkpoint. Never describe a tolerance hit rate or interval coverage as generic accuracy."
+}

@@ -1,0 +1,247 @@
+name: t20-player-live-recalibration
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [benchmark/t20-player-live-recalibration]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: t20-player-live-recalibration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  train-calibrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      NUMEXPR_NUM_THREADS: "2"
+      PYTHONUNBUFFERED: "1"
+      SNAPSHOT_ID: recalibration-${{ github.run_id }}
+      RAW_ROOT: data/raw/cricsheet
+      PROCESSED_DIR: data/processed/t20-player-live-recalibration
+      MODEL_OUTPUT: models/t20-player-live-v2/model.joblib
+      REPORT_OUTPUT: reports/t20_player_live_recalibration_v2.json
+      PARITY_OUTPUT: reports/t20_walk_forward_context_parity_v2.json
+      SNAPSHOT_LOCK: config/cricsheet_t20_snapshot_lock.json
+      CANDIDATE_LOCK: config/t20_player_live_candidate_lock.json
+      CONTEXT_LOCK: config/t20_walk_forward_context_lock.json
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install project
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[api,dev]"
+
+      - name: Verify frozen candidate, source, and context locks
+        run: |
+          ruff check src tests scripts
+          python scripts/verify_t20_candidate_lock.py \
+            --candidate-lock "$CANDIDATE_LOCK" \
+            --dataset-lock "$SNAPSHOT_LOCK"
+          python scripts/verify_t20_walk_forward_context_lock.py \
+            --context-lock "$CONTEXT_LOCK" \
+            --candidate-lock "$CANDIDATE_LOCK" \
+            --dataset-lock "$SNAPSHOT_LOCK"
+
+      - name: Run corrected-prior and serving tests
+        run: |
+          pytest -q \
+            tests/unit/test_player_history.py \
+            tests/unit/test_player_walk_forward.py \
+            tests/unit/test_predictor_serving.py \
+            backend/tests/test_model_loading.py
+
+      - name: Materialize exact locked Cricsheet source
+        run: |
+          python scripts/download_cricsheet.py \
+            --dataset t20i \
+            --output-root "$RAW_ROOT" \
+            --snapshot-id "$SNAPSHOT_ID" \
+            --lock-file "$SNAPSHOT_LOCK" \
+            --extract
+
+      - name: Build normalized locked T20 dataset
+        run: |
+          python scripts/build_dataset.py \
+            --extracted-dir "$RAW_ROOT/t20i/$SNAPSHOT_ID/extracted" \
+            --output-dir "$PROCESSED_DIR" \
+            --match-types T20 IT20
+
+      - name: Reconfirm walk-forward serving parity
+        run: |
+          python scripts/validate_t20_walk_forward_context.py \
+            --data-dir "$PROCESSED_DIR" \
+            --output "$PARITY_OUTPUT"
+
+      - name: Train frozen corrected candidate and use calibration once
+        run: |
+          python scripts/train_t20_player_live_candidate.py \
+            --data-dir "$PROCESSED_DIR" \
+            --model-output "$MODEL_OUTPUT" \
+            --report-output "$REPORT_OUTPUT"
+
+      - name: Guard hidden final holdout
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(Path(os.environ["REPORT_OUTPUT"]).read_text(encoding="utf-8"))
+          parity = json.loads(Path(os.environ["PARITY_OUTPUT"]).read_text(encoding="utf-8"))
+          if report["hidden_test_matches"] != 1142:
+              raise SystemExit("hidden final-test match count drifted")
+          if "final holdout not predicted" not in report["scope"]:
+              raise SystemExit("recalibration workflow exposed final holdout")
+          if parity["parity"] != "passed":
+              raise SystemExit("walk-forward parity did not pass")
+          if float(parity["max_absolute_feature_delta"]) != 0.0:
+              raise SystemExit("training-serving player feature parity is not exact")
+          if parity["final_holdout_predictions_generated"] is not False:
+              raise SystemExit("parity workflow generated final-holdout predictions")
+          if parity["final_holdout_metrics_generated"] is not False:
+              raise SystemExit("parity workflow generated final-holdout metrics")
+          print("hidden_final_holdout_predictions=0")
+          print("walk_forward_max_feature_delta=0.0")
+          PY
+
+      - name: Write recalibration summary
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report_path = Path(os.environ["REPORT_OUTPUT"])
+          parity_path = Path(os.environ["PARITY_OUTPUT"])
+          lines = [
+              "# Corrected T20 Player-Live Recalibration",
+              "",
+              "Strict as-of player priors are frozen. The final 1,142-match holdout was not predicted.",
+              "",
+          ]
+          if report_path.exists():
+              report = json.loads(report_path.read_text(encoding="utf-8"))
+              point = report["point_calibration_diagnostics"]["point"]
+              checkpoints = report["point_calibration_diagnostics"]["at_fixed_checkpoints"]
+              intervals = report["interval_calibration_fit"]
+              lines.extend([
+                  f"- Model version: {report['model_version']}",
+                  f"- Fit matches (train+tuning): {report['fit_matches']}",
+                  f"- Calibration matches: {report['calibration_matches']}",
+                  f"- Hidden final-test matches: {report['hidden_test_matches']}",
+                  f"- Calibration MAE: {point['mae']:.4f}",
+                  f"- Calibration within +/-20: {point['within_20_runs']:.4%}",
+                  f"- 6-over MAE: {checkpoints['after_6_overs']['mae']:.4f}",
+                  f"- 10-over MAE: {checkpoints['after_10_overs']['mae']:.4f}",
+                  f"- Calibration-fit 90% interval coverage: {intervals['interval_90']['coverage']:.4%}",
+              ])
+          if parity_path.exists():
+              parity = json.loads(parity_path.read_text(encoding="utf-8"))
+              lines.extend([
+                  f"- Walk-forward rows checked: {parity['rows_checked']}",
+                  f"- Walk-forward max feature delta: {parity['max_absolute_feature_delta']}",
+              ])
+          Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text("\n".join(lines), encoding="utf-8")
+          PY
+
+      - name: Preserve corrected artifact and evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: t20-player-live-recalibration-${{ github.run_id }}
+          retention-days: 30
+          if-no-files-found: error
+          compression-level: 6
+          path: |
+            models/t20-player-live-v2/model.joblib
+            reports/t20_player_live_recalibration_v2.json
+            reports/t20_walk_forward_context_parity_v2.json
+            config/t20_player_live_candidate_lock.json
+            config/t20_walk_forward_context_lock.json
+            config/cricsheet_t20_snapshot_lock.json
+            data/raw/cricsheet/t20i/${{ env.SNAPSHOT_ID }}/source_manifest.json
+            data/processed/t20-player-live-recalibration/dataset_manifest.json
+
+  verify-artifact:
+    needs: train-calibrate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install project
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Download corrected artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: t20-player-live-recalibration-${{ github.run_id }}
+          path: corrected-artifact
+
+      - name: Verify corrected artifact contract without final holdout
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          from cricket_predictor.features.t20 import T20_PLAYER_LIVE_FEATURES
+          from cricket_predictor.modeling.t20 import QUANTILES, load_t20_bundle
+
+          root = Path("corrected-artifact")
+          bundle = load_t20_bundle(root / "models/t20-player-live-v2/model.joblib")
+          report = json.loads((root / "reports/t20_player_live_recalibration_v2.json").read_text(encoding="utf-8"))
+          parity = json.loads((root / "reports/t20_walk_forward_context_parity_v2.json").read_text(encoding="utf-8"))
+          if bundle.features != list(T20_PLAYER_LIVE_FEATURES):
+              raise SystemExit("artifact feature contract drifted")
+          if set(bundle.point_models) != {"extra_trees"}:
+              raise SystemExit("point model contract drifted")
+          if sorted(bundle.quantile_models) != list(QUANTILES):
+              raise SystemExit("quantile contract drifted")
+          if bundle.calibration is None:
+              raise SystemExit("artifact is missing interval calibration")
+          if bundle.context_store is not None or bundle.player_context_store is not None:
+              raise SystemExit("date-scoped serving context must remain external")
+          if report["hidden_test_matches"] != 1142:
+              raise SystemExit("hidden final-test count drifted")
+          if parity["parity"] != "passed" or float(parity["max_absolute_feature_delta"]) != 0.0:
+              raise SystemExit("walk-forward parity evidence failed")
+          if parity["final_holdout_predictions_generated"] is not False:
+              raise SystemExit("final holdout was exposed during parity validation")
+          print(f"verified_model_version={bundle.version}")
+          print(f"verified_feature_count={len(bundle.features)}")
+          print("final_holdout_opened=false")
+          PY
+
+      - name: Write verification summary
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          # Corrected T20 Artifact Verification
+
+          Corrected strict-as-of player-prior artifact, interval calibration, and exact walk-forward serving parity all passed contract checks.
+          Final 1,142-match chronological holdout remains unopened.
+          EOF

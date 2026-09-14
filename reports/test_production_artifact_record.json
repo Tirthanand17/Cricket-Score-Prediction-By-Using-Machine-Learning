@@ -1,0 +1,91 @@
+{
+  "protocol": "test-production-artifact-record-v1",
+  "status": "complete",
+  "created_from_frozen_research_evidence": true,
+  "source": {
+    "dataset": "test",
+    "archive": "tests_json.zip",
+    "archive_sha256": "6be466e44c109f5e6cb73577ae078f81bdbec786240081512f0e6e33cd1004f2"
+  },
+  "production_workflow": {
+    "run_id": 34824609947,
+    "job_id": 103913725319,
+    "head_sha": "30a67b69f4c45cd05aec55d01041c01b2d68e521",
+    "conclusion": "success"
+  },
+  "production_artifact": {
+    "name": "test-production-artifact-34824609947",
+    "artifact_id": 10340290384,
+    "size_bytes": 39746036,
+    "zip_sha256": "218fae71ea83d9ca0300fc659854b0e097da17515608ae0a917540afbc37f201",
+    "retention_days": 90
+  },
+  "model": {
+    "version": "test-extra-trees-frozen-v1",
+    "family": "extra_trees",
+    "validated_feature_count": 20,
+    "fit_partitions": ["train", "tuning"],
+    "fit_matches": 730,
+    "fit_rows": 3000,
+    "preserved_point_model_sha256": "30676acdb508186eca81cc645ba5a5d307018e68c17e0f1532bdc5923b9c2206",
+    "production_bundle_sha256": "3309c0014572ac0002de503ffeb330953e38d6888af95346bfc2cbd753fa7171",
+    "target": "remaining_runs",
+    "reconstruction": "current_runs + max(0, predicted_remaining_runs)"
+  },
+  "interval_calibration": {
+    "method": "checkpoint-specific symmetric finite-sample split conformal",
+    "fit_partition": "calibration",
+    "fit_matches": 92,
+    "fit_rows": 338,
+    "levels": [50, 80, 90],
+    "checkpoint_policy_overs": [20, 40, 60, 80, 100],
+    "checkpoint_corrections": {
+      "after_20_overs": {"50": 88.51542550386932, "80": 134.42267953022497, "90": 192.635655814402},
+      "after_40_overs": {"50": 51.178669212824616, "80": 119.36486084570845, "90": 150.51764182694308},
+      "after_60_overs": {"50": 43.388388925382856, "80": 89.05324357484005, "90": 119.71945716551318},
+      "after_80_overs": {"50": 32.60661325588944, "80": 65.76268450649025, "90": 92.07847142411646},
+      "after_100_overs": {"50": 44.93969781973169, "80": 70.25408557037315, "90": 88.75243558126692}
+    }
+  },
+  "serving_context": {
+    "protocol": "test-serving-context-v1",
+    "before_date": "2026-09-14",
+    "strictly_prior_date_history_only": true,
+    "same_start_date_history_allowed": false,
+    "future_history_allowed": false,
+    "source_matches_strictly_before": 918,
+    "source_first_innings_strictly_before": 918,
+    "latest_prior_match_date": "2026-08-27",
+    "global_prior_score": 341.5729847494553,
+    "prior_strength": 8.0,
+    "cold_start_score": 300.0,
+    "batting_entities": 11,
+    "bowling_entities": 12,
+    "venue_entities": 187,
+    "context_sha256": "a347385ae84b9d9d04632a0d61a279c6199ac5368cbf51ba28d17ea0da00856d"
+  },
+  "final_research_evidence": {
+    "workflow_run_id": 34818175026,
+    "workflow_head_sha": "91d9a5497c96346ae32874a5aa003ce32e0bb6e7",
+    "artifact_id": 10336759166,
+    "artifact_name": "test-final-one-shot-34818175026",
+    "artifact_zip_sha256": "9be7391fd83bc8fddfc46cbc28cc40bcdc1bfde87b7ac27b31ab24ebbf3f4420",
+    "holdout_spent": true
+  },
+  "smoke_verification": {
+    "passed": true,
+    "checkpoint": "after_20_overs",
+    "point_prediction": 392.733173,
+    "purpose": "operational finite/nested-output verification only; not an accuracy evaluation"
+  },
+  "governance": {
+    "model_retrained_for_production": false,
+    "model_reselected_for_production": false,
+    "hyperparameters_retuned_for_production": false,
+    "calibration_recomputed_for_production": false,
+    "final_holdout_reopened": false,
+    "final_holdout_used_for_model_selection_or_tuning": false,
+    "serving_context_updates_model_parameters": false,
+    "generic_accuracy_claim_allowed": false
+  }
+}

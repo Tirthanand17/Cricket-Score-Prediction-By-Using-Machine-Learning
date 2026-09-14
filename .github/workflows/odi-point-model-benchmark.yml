@@ -1,0 +1,186 @@
+name: odi-point-model-benchmark
+
+on:
+  push:
+    branches: [feature/odi-historical-research]
+    paths:
+      - "config/RUN_ODI_POINT_MODEL_BENCHMARK.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: odi-point-model-benchmark
+  cancel-in-progress: true
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      PYTHONUNBUFFERED: "1"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+      SNAPSHOT_ID: odi-point-${{ github.run_id }}
+      RAW_ROOT: data/raw/cricsheet
+      DATA_DIR: data/processed/odi-point-${{ github.run_id }}
+      FEATURE_DIR: data/features/odi-point-${{ github.run_id }}
+      PROFILE_PATH: reports/odi_point_source_profile.json
+      REPORT_PATH: reports/odi_point_model_benchmark.json
+      SNAPSHOT_LOCK: config/cricsheet_odi_snapshot_lock.json
+      SPLIT_LOCK: config/odi_split_lock.json
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          python -m pip check
+
+      - name: Validate ODI point-model code
+        run: |
+          ruff check \
+            src/cricket_predictor/features/history.py \
+            src/cricket_predictor/features/odi.py \
+            src/cricket_predictor/modeling/odi.py \
+            src/cricket_predictor/modeling/odi_evaluate.py \
+            scripts/build_odi_research_features.py \
+            scripts/benchmark_odi_point_models.py \
+            tests/unit/test_odi_features.py \
+            tests/unit/test_odi_history_features.py \
+            tests/unit/test_odi_evaluate.py \
+            tests/unit/test_odi_modeling.py
+          pytest -q \
+            tests/unit/test_odi_features.py \
+            tests/unit/test_odi_history_features.py \
+            tests/unit/test_odi_evaluate.py \
+            tests/unit/test_odi_modeling.py \
+            tests/unit/test_odi_research_locks.py
+
+      - name: Materialize exact locked ODI source
+        run: |
+          python scripts/download_cricsheet.py \
+            --dataset odi \
+            --output-root "$RAW_ROOT" \
+            --snapshot-id "$SNAPSHOT_ID" \
+            --lock-file "$SNAPSHOT_LOCK" \
+            --extract
+
+      - name: Build exact normalized ODI dataset
+        run: |
+          python scripts/build_dataset.py \
+            --extracted-dir "$RAW_ROOT/odi/$SNAPSHOT_ID/extracted" \
+            --output-dir "$DATA_DIR" \
+            --match-types ODI
+
+      - name: Reproduce locked metadata profile
+        run: |
+          python scripts/profile_odi_dataset.py \
+            --data-dir "$DATA_DIR" \
+            --output "$PROFILE_PATH"
+          python scripts/verify_odi_research_locks.py \
+            --source-manifest "$RAW_ROOT/odi/$SNAPSHOT_ID/source_manifest.json" \
+            --profile "$PROFILE_PATH" \
+            --snapshot-lock "$SNAPSHOT_LOCK" \
+            --split-lock "$SPLIT_LOCK"
+
+      - name: Build train tuning calibration features only
+        run: |
+          python scripts/build_odi_research_features.py \
+            --data-dir "$DATA_DIR" \
+            --split-lock "$SPLIT_LOCK" \
+            --output-dir "$FEATURE_DIR"
+
+      - name: Select point candidate on tuning only
+        run: |
+          python scripts/benchmark_odi_point_models.py \
+            --feature-dir "$FEATURE_DIR" \
+            --split-lock "$SPLIT_LOCK" \
+            --output "$REPORT_PATH"
+
+      - name: Verify point-selection governance
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(Path(os.environ["REPORT_PATH"]).read_text(encoding="utf-8"))
+          if report["selection_partition"] != "tuning":
+              raise SystemExit("ODI point model was not selected on tuning")
+          if report["calibration_partition_used_for_selection"] is not False:
+              raise SystemExit("ODI calibration data was used for model selection")
+          if report["final_holdout_opened"] is not False:
+              raise SystemExit("ODI final holdout was opened")
+          if report["final_holdout_predictions_generated"] is not False:
+              raise SystemExit("ODI final predictions were generated")
+          if report["selected_candidate"] not in report["candidates"]:
+              raise SystemExit("selected ODI point candidate is missing from report")
+          print("odi_point_selection_gate=passed")
+          print(f"selected_candidate={report['selected_candidate']}")
+          print("calibration_used_for_selection=false")
+          print("final_holdout_opened=false")
+          print("final_holdout_predictions_generated=false")
+          PY
+
+      - name: Write benchmark summary
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(Path(os.environ["REPORT_PATH"]).read_text(encoding="utf-8"))
+          lines = [
+              "# ODI point-model tuning benchmark",
+              "",
+              f"- Selected candidate: **{report['selected_candidate']}**",
+              f"- Training matches: {report['training_matches']}",
+              f"- Training sampled rows: {report['training_rows_sampled']} / {report['training_rows_full']}",
+              f"- Tuning matches: {report['tuning_matches']}",
+              "- Calibration used for selection: false",
+              "- Final holdout opened: false",
+              "",
+              "## Candidate tuning results",
+          ]
+          for name, values in sorted(report["candidates"].items()):
+              lines.append(
+                  f"- {name}: mean checkpoint MAE {values['mean_checkpoint_mae']:.4f}; "
+                  f"overall MAE {values['overall']['mae']:.4f}; "
+                  f"overall within +/-30 {values['overall']['within_30_runs']:.2%}"
+              )
+          selected = report["candidates"][report["selected_candidate"]]
+          lines.extend(["", "## Selected fixed checkpoints"])
+          for label, values in selected["checkpoints"].items():
+              lines.append(
+                  f"- {label}: MAE {values['mae']:.4f}; "
+                  f"within +/-30 {values['within_30_runs']:.2%}; matches {int(values['matches'])}"
+              )
+          Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text("\n".join(lines), encoding="utf-8")
+          PY
+
+      - name: Preserve ODI tuning evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: odi-point-model-benchmark-${{ github.run_id }}
+          retention-days: 90
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            reports/odi_point_model_benchmark.json
+            reports/odi_point_source_profile.json
+            data/features/odi-point-${{ github.run_id }}/feature_manifest.json
+            data/raw/cricsheet/odi/${{ env.SNAPSHOT_ID }}/source_manifest.json
+            data/processed/odi-point-${{ github.run_id }}/dataset_manifest.json
+            config/cricsheet_odi_snapshot_lock.json
+            config/odi_split_lock.json

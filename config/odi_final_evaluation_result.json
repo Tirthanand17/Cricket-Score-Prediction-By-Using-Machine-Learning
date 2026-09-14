@@ -1,0 +1,131 @@
+{
+  "protocol": "odi-final-evaluation-result-v1",
+  "source_protocol": "odi-final-holdout-evaluation-v1",
+  "preregistration_protocol": "odi-final-evaluation-preregistration-v1",
+  "status": "consumed_final_holdout",
+  "final_gate_passed": true,
+  "generic_accuracy_claim_allowed": false,
+  "evidence": {
+    "workflow_run_id": 34811582488,
+    "head_sha": "8a7dbc6396858d0ac3503ef66478b330b87c48ed",
+    "artifact_id": 10334164800,
+    "artifact_name": "odi-final-holdout-34811582488",
+    "artifact_digest": "sha256:9a7939011d3555578277d5363cd4e38eaa86b84d76cbf2f6e4674df8164a6128",
+    "artifact_size_bytes": 263160
+  },
+  "source": {
+    "dataset": "odi",
+    "archive_sha256": "28350ee04a2ee710f959de939eb2240f737e684a2f7f93e00f3c2be26e4f415e",
+    "locked_source_matches": 317,
+    "eligible_evaluated_matches": 279,
+    "final_rows": 79643,
+    "date_start": "2024-12-10",
+    "date_end": "2026-09-09"
+  },
+  "frozen_design": {
+    "point_model_family": "extra_trees",
+    "feature_contract": "baseline_plus_player_priors",
+    "feature_count": 31,
+    "training_partitions": ["train", "tuning"],
+    "training_matches": 2347,
+    "training_rows_full": 674356,
+    "training_rows_sampled": 110756,
+    "training_stride_balls": 6,
+    "weight_half_life_days": 1095.0,
+    "point_model_hyperparameters_changed": false,
+    "point_model_feature_contract_changed": false,
+    "calibration_corrections_changed": false
+  },
+  "point_metrics": {
+    "mean_checkpoint_mae": 26.290833212449662,
+    "overall": {
+      "mae": 30.776466379552694,
+      "rmse": 42.26821946834291,
+      "r2": 0.5843208588454931,
+      "median_absolute_error": 21.63700507231627,
+      "within_20_runs": 0.47213188855266625,
+      "within_30_runs": 0.6127092148713634,
+      "p90_absolute_error": 71.83386378149424,
+      "p95_absolute_error": 89.49174061394623
+    },
+    "checkpoints": {
+      "after_10_overs": {
+        "matches": 279,
+        "mae": 43.55480065968311,
+        "rmse": 55.846700684928834,
+        "r2": 0.3295339379643909,
+        "within_20_runs": 0.3010752688172043,
+        "within_30_runs": 0.46236559139784944
+      },
+      "after_20_overs": {
+        "matches": 279,
+        "mae": 34.99149755573809,
+        "rmse": 44.31601252502776,
+        "r2": 0.5778146972398861,
+        "within_20_runs": 0.37992831541218636,
+        "within_30_runs": 0.5125448028673835
+      },
+      "after_30_overs": {
+        "matches": 273,
+        "mae": 25.074134996505926,
+        "rmse": 32.04116636290702,
+        "r2": 0.7610268752742729,
+        "within_20_runs": 0.46886446886446886,
+        "within_30_runs": 0.6593406593406593
+      },
+      "after_40_overs": {
+        "matches": 254,
+        "mae": 17.01811498968372,
+        "rmse": 21.336746038075255,
+        "r2": 0.8753920763047265,
+        "within_20_runs": 0.6771653543307087,
+        "within_30_runs": 0.8228346456692913
+      },
+      "after_45_overs": {
+        "matches": 237,
+        "mae": 10.815617860637463,
+        "rmse": 13.44823635130415,
+        "r2": 0.945842416275537,
+        "within_20_runs": 0.8649789029535865,
+        "within_30_runs": 0.9620253164556962
+      }
+    }
+  },
+  "interval_metrics": {
+    "macro": {
+      "50": {
+        "coverage": 0.5050981440242042,
+        "mean_width": 45.2665463881415
+      },
+      "80": {
+        "coverage": 0.8117252340190836,
+        "mean_width": 91.36569802207632
+      },
+      "90": {
+        "coverage": 0.9237116730983745,
+        "mean_width": 126.39882375785155
+      }
+    },
+    "coverage_90_by_checkpoint": {
+      "after_10_overs": 0.9498207885304659,
+      "after_20_overs": 0.9354838709677419,
+      "after_30_overs": 0.9377289377289377,
+      "after_40_overs": 0.9094488188976378,
+      "after_45_overs": 0.8860759493670886
+    }
+  },
+  "predeclared_gate_results": {
+    "point_mean_checkpoint_mae_max_30": true,
+    "every_checkpoint_mae_within_1_25x_calibration_check": true,
+    "coverage_90_macro_between_0_85_and_0_96": true,
+    "coverage_90_each_checkpoint_between_0_80_and_0_99": true,
+    "nested_intervals": true
+  },
+  "governance": {
+    "results_must_be_reported_even_if_gate_fails": true,
+    "final_holdout_consumed": true,
+    "later_reruns_are_not_valid_new_final_evidence": true,
+    "final_holdout_may_not_be_reused_for_model_selection": true,
+    "future_model_changes_require_fresh_future_or_external_evaluation_data": true
+  }
+}

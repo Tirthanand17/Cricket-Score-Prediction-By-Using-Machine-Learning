@@ -1,0 +1,16 @@
+{
+  "archive": "odis_json.zip",
+  "captured_at_utc": "2026-09-14T04:56:07Z",
+  "dataset": "odi",
+  "evidence_artifact": {
+    "artifact_digest": "sha256:faf7665c6539d2fbe6d4734f78eb59591298b0e52b2f266d13aa40d8469cc133",
+    "artifact_id": 10333348062,
+    "artifact_name": "odi-data-profile-34807758357",
+    "expires_at": "2026-12-13T04:55:08Z",
+    "workflow_run_id": 34807758357
+  },
+  "parser_contract": "cricsheet-json-v1",
+  "sha256": "28350ee04a2ee710f959de939eb2240f737e684a2f7f93e00f3c2be26e4f415e",
+  "source": "Cricsheet",
+  "source_url": "https://cricsheet.org/downloads/odis_json.zip"
+}

@@ -1,0 +1,69 @@
+{
+  "protocol": "unified-three-format-runtime-record-v1",
+  "status": "complete",
+  "branch": "feature/unified-three-format-runtime",
+  "base_integration_commit": "b6b8a74cf1736c69db788a01cbdf21918a72c7a0",
+  "validated_commit": "8d630c47bb7a6405c92d015451f3a07eafe6bdd1",
+  "ci_evidence": {
+    "workflow_run_id": 34825897422,
+    "python_tests_job_id": 103917867671,
+    "frontend_build_job_id": 103917867728,
+    "python_install": "success",
+    "ruff": "success",
+    "full_pytest": "success",
+    "frontend_typecheck": "success",
+    "frontend_production_build": "success"
+  },
+  "runtime_api": {
+    "readiness_endpoint": "/v1/runtime/readiness",
+    "unified_prediction_endpoint": "/v1/predict/innings-total",
+    "per_format_prediction_endpoints_preserved": [
+      "/v1/predict/t20/innings-total",
+      "/v1/predict/odi/innings-total",
+      "/v1/predict/test/innings-total"
+    ],
+    "readiness_policy": {
+      "actual_artifact_loading_required": true,
+      "required_context_loading_required": true,
+      "per_format_failures_isolated": true,
+      "filesystem_paths_exposed": false,
+      "aggregate_ready_requires_all_formats": true
+    },
+    "unified_dispatch_policy": {
+      "t20_request_revalidated_by_existing_schema": true,
+      "odi_request_revalidated_by_existing_schema": true,
+      "test_request_revalidated_by_existing_schema": true,
+      "test_checkpoint_restriction_preserved": true,
+      "odi_player_identity_requirement_preserved": true,
+      "embedded_format_must_match_envelope_format": true
+    }
+  },
+  "frontend": {
+    "historical_evidence_page": "/",
+    "runtime_dashboard": "/runtime",
+    "prediction_ui": "/predict",
+    "historical_page_scope": "T20 final historical evidence only",
+    "historical_page_odi_test_labels": "production integrated; no cross-format historical metrics implied",
+    "runtime_dashboard_uses_live_readiness_api": true,
+    "prediction_ui_uses_unified_prediction_endpoint": true,
+    "test_ui_only_offers_validated_checkpoints": [20, 40, 60, 80, 100],
+    "odi_ui_requires_real_player identity inputs rather than fabricated defaults": true,
+    "odi_between_checkpoint_uncertainty_fabricated": false
+  },
+  "research_governance": {
+    "model_retraining_performed": false,
+    "model_reselection_performed": false,
+    "hyperparameter_tuning_performed": false,
+    "feature_contract_changed": false,
+    "calibration_method_changed": false,
+    "spent_holdout_reused": false,
+    "generic_accuracy_claim_added": false
+  },
+  "next_phase": "DURABLE_ARTIFACT_PROVISIONING_AND_DEPLOYMENT_HARDENING",
+  "next_actions": [
+    "Define durable versioned storage/provisioning for T20, ODI and Test model/context artifacts instead of depending on expiring CI artifacts.",
+    "Add startup provenance/hash verification for provisioned production artifacts.",
+    "Add end-to-end runtime smoke tests using the real provisioned artifact set without using final holdouts for evaluation or tuning.",
+    "Prepare deployment configuration only after artifact provenance and startup verification are fail-closed."
+  ]
+}

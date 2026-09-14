@@ -1,0 +1,159 @@
+name: odi-pre-final-feature-check
+
+on:
+  push:
+    branches: [feature/odi-historical-research]
+    paths:
+      - "config/RUN_ODI_PRE_FINAL_FEATURE_CHECK.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: odi-pre-final-feature-check
+  cancel-in-progress: true
+
+jobs:
+  features:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PYTHONUNBUFFERED: "1"
+      SNAPSHOT_ID: odi-features-${{ github.run_id }}
+      RAW_ROOT: data/raw/cricsheet
+      DATA_DIR: data/processed/odi-features-${{ github.run_id }}
+      FEATURE_DIR: data/features/odi-pre-final-${{ github.run_id }}
+      PROFILE_PATH: reports/odi_feature_source_profile.json
+      SNAPSHOT_LOCK: config/cricsheet_odi_snapshot_lock.json
+      SPLIT_LOCK: config/odi_split_lock.json
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          python -m pip check
+
+      - name: Validate ODI feature code
+        run: |
+          ruff check \
+            src/cricket_predictor/features/history.py \
+            src/cricket_predictor/features/odi.py \
+            scripts/build_odi_research_features.py \
+            tests/unit/test_history_features.py \
+            tests/unit/test_odi_history_features.py \
+            tests/unit/test_odi_features.py
+          pytest -q \
+            tests/unit/test_history_features.py \
+            tests/unit/test_odi_history_features.py \
+            tests/unit/test_odi_features.py \
+            tests/unit/test_odi_research_locks.py
+
+      - name: Materialize exact locked ODI source
+        run: |
+          python scripts/download_cricsheet.py \
+            --dataset odi \
+            --output-root "$RAW_ROOT" \
+            --snapshot-id "$SNAPSHOT_ID" \
+            --lock-file "$SNAPSHOT_LOCK" \
+            --extract
+
+      - name: Build exact normalized ODI dataset
+        run: |
+          python scripts/build_dataset.py \
+            --extracted-dir "$RAW_ROOT/odi/$SNAPSHOT_ID/extracted" \
+            --output-dir "$DATA_DIR" \
+            --match-types ODI
+
+      - name: Reproduce and verify label-blind source profile
+        run: |
+          python scripts/profile_odi_dataset.py \
+            --data-dir "$DATA_DIR" \
+            --output "$PROFILE_PATH"
+          python scripts/verify_odi_research_locks.py \
+            --source-manifest "$RAW_ROOT/odi/$SNAPSHOT_ID/source_manifest.json" \
+            --profile "$PROFILE_PATH" \
+            --snapshot-lock "$SNAPSHOT_LOCK" \
+            --split-lock "$SPLIT_LOCK"
+
+      - name: Build train tuning calibration features only
+        run: |
+          python scripts/build_odi_research_features.py \
+            --data-dir "$DATA_DIR" \
+            --split-lock "$SPLIT_LOCK" \
+            --output-dir "$FEATURE_DIR"
+
+      - name: Verify final holdout remains absent
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import pandas as pd
+
+          lock = json.loads(Path(os.environ["SPLIT_LOCK"]).read_text(encoding="utf-8"))
+          final_start = pd.Timestamp(lock["splits"]["final_holdout"]["date_start"])
+          feature_dir = Path(os.environ["FEATURE_DIR"])
+          for name in ("train", "tuning", "calibration"):
+              frame = pd.read_parquet(feature_dir / f"{name}.parquet", columns=["match_id", "date"])
+              dates = pd.to_datetime(frame["date"], errors="raise")
+              if (dates >= final_start).any():
+                  raise SystemExit(f"final holdout leaked into {name}")
+          manifest = json.loads((feature_dir / "feature_manifest.json").read_text(encoding="utf-8"))
+          if manifest["final_holdout_opened"] is not False:
+              raise SystemExit("feature manifest incorrectly marks final holdout open")
+          if manifest["final_holdout_predictions_generated"] is not False:
+              raise SystemExit("feature manifest incorrectly records final predictions")
+          print("odi_pre_final_feature_gate=passed")
+          print("final_holdout_opened=false")
+          print("final_holdout_predictions_generated=false")
+          PY
+
+      - name: Write feature summary
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          manifest = json.loads((Path(os.environ["FEATURE_DIR"]) / "feature_manifest.json").read_text(encoding="utf-8"))
+          lines = [
+              "# ODI pre-final feature validation",
+              "",
+              f"- Numeric features: {manifest['feature_count']}",
+              f"- Final holdout locked matches: {manifest['final_holdout_matches_locked']}",
+              "- Final holdout opened: false",
+              "- Final holdout predictions generated: false",
+              "",
+              "## Eligible feature partitions",
+          ]
+          for name, values in manifest["partitions"].items():
+              lines.append(
+                  f"- {name}: {values['eligible_matches']} eligible matches / {values['rows']} rows "
+                  f"({values['date_start']} to {values['date_end']})"
+              )
+          Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text("\n".join(lines), encoding="utf-8")
+          PY
+
+      - name: Preserve pre-final feature evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: odi-pre-final-feature-check-${{ github.run_id }}
+          retention-days: 90
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            reports/odi_feature_source_profile.json
+            data/features/odi-pre-final-${{ github.run_id }}/feature_manifest.json
+            data/raw/cricsheet/odi/${{ env.SNAPSHOT_ID }}/source_manifest.json
+            data/processed/odi-features-${{ github.run_id }}/dataset_manifest.json
+            config/cricsheet_odi_snapshot_lock.json
+            config/odi_split_lock.json

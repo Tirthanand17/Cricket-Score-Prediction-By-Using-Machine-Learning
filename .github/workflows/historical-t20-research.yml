@@ -1,0 +1,176 @@
+name: historical-t20-research
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [benchmark/historical-t20]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: historical-t20-research-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      NUMEXPR_NUM_THREADS: "2"
+      PYTHONUNBUFFERED: "1"
+      SNAPSHOT_ID: github-${{ github.run_id }}
+      RAW_ROOT: data/raw/cricsheet
+      PROCESSED_DIR: data/processed/t20-benchmark
+      MODEL_DIR: models/t20-benchmark
+      REPORT_DIR: reports
+      SNAPSHOT_LOCK: config/cricsheet_t20_snapshot_lock.json
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install research dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[api,dev]"
+
+      - name: Download locked Cricsheet T20 snapshot
+        run: |
+          python scripts/download_cricsheet.py \
+            --dataset t20i \
+            --output-root "$RAW_ROOT" \
+            --snapshot-id "$SNAPSHOT_ID" \
+            --lock-file "$SNAPSHOT_LOCK" \
+            --extract
+
+      - name: Build normalized T20 Parquet dataset
+        run: |
+          python scripts/build_dataset.py \
+            --extracted-dir "$RAW_ROOT/t20i/$SNAPSHOT_ID/extracted" \
+            --output-dir "$PROCESSED_DIR" \
+            --match-types T20 IT20
+
+      - name: Run historical feature ablation
+        run: |
+          python scripts/ablate_t20_features.py \
+            --data-dir "$PROCESSED_DIR" \
+            --output "$REPORT_DIR/t20_feature_ablation.json" \
+            --half-life-days 730
+
+      - name: Compare focused Extra Trees point candidates
+        run: |
+          python scripts/compare_t20_point_candidates.py \
+            --data-dir "$PROCESSED_DIR" \
+            --output "$REPORT_DIR/t20_point_candidate_comparison.json" \
+            --half-life-days 730
+
+      - name: Train tune and calibrate historical ensemble
+        run: |
+          python scripts/train_t20.py \
+            --data-dir "$PROCESSED_DIR" \
+            --output-dir "$MODEL_DIR" \
+            --tuning-fraction 0.60 \
+            --ensemble-step 0.10 \
+            --half-life-days 730
+
+      - name: Write benchmark summary
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          lines = [
+              "# Historical T20 Research Benchmark",
+              "",
+              "This run uses archived Cricsheet matches only. The final historical holdout remains unopened.",
+              "",
+          ]
+
+          manifest_path = Path(os.environ["RAW_ROOT"]) / "t20i" / os.environ["SNAPSHOT_ID"] / "source_manifest.json"
+          if manifest_path.exists():
+              manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+              lines.extend([
+                  f"- Dataset SHA-256: `{manifest['sha256']}`",
+                  f"- Dataset hash lock enforced: {manifest['sha256_locked']}",
+                  "",
+              ])
+
+          evaluation = Path("models/t20-benchmark/evaluation.json")
+          if evaluation.exists():
+              report = json.loads(evaluation.read_text(encoding="utf-8"))
+              tuning = report.get("tuning", {}).get("point", {})
+              calibration = report.get("calibration", {}).get("point", {})
+              interval = report.get("calibration", {}).get("interval_90", {})
+              lines.extend(
+                  [
+                      "## Selection metrics",
+                      "",
+                      f"- Feature rows: {report.get('feature_rows', 'n/a')}",
+                      f"- Train matches: {report.get('split', {}).get('train_matches', 'n/a')}",
+                      f"- Tuning matches: {report.get('split', {}).get('tuning_matches', 'n/a')}",
+                      f"- Calibration matches: {report.get('split', {}).get('calibration_matches', 'n/a')}",
+                      f"- Hidden test matches: {report.get('split', {}).get('test_matches', 'n/a')}",
+                      f"- Tuning MAE: {tuning.get('mae', 'n/a')}",
+                      f"- Tuning within +/-20: {tuning.get('within_20_runs', 'n/a')}",
+                      f"- Calibration MAE: {calibration.get('mae', 'n/a')}",
+                      f"- Calibration within +/-20: {calibration.get('within_20_runs', 'n/a')}",
+                      f"- Calibrated 90% interval coverage: {interval.get('coverage', 'n/a')}",
+                      "",
+                  ]
+              )
+
+          ablation = Path("reports/t20_feature_ablation.json")
+          if ablation.exists():
+              report = json.loads(ablation.read_text(encoding="utf-8"))
+              lines.extend(
+                  [
+                      "## Feature ablation",
+                      "",
+                      f"- Ranking by tuning MAE: {', '.join(report.get('ranking_by_mae', []))}",
+                      "",
+                  ]
+              )
+
+          candidates = Path("reports/t20_point_candidate_comparison.json")
+          if candidates.exists():
+              report = json.loads(candidates.read_text(encoding="utf-8"))
+              lines.extend(
+                  [
+                      "## Focused Extra Trees candidates",
+                      "",
+                      f"- Ranking by tuning MAE: {', '.join(report.get('ranking_by_mae', []))}",
+                      f"- Ranking by within +/-20: {', '.join(report.get('ranking_by_within_20', []))}",
+                      "",
+                  ]
+              )
+
+          summary.write_text("\n".join(lines), encoding="utf-8")
+          PY
+
+      - name: Upload historical research provenance
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: historical-t20-research-${{ github.run_id }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            reports/t20_feature_ablation.json
+            reports/t20_point_candidate_comparison.json
+            models/t20-benchmark/evaluation.json
+            data/raw/cricsheet/t20i/${{ env.SNAPSHOT_ID }}/source_manifest.json
+            data/processed/t20-benchmark/dataset_manifest.json
+            config/cricsheet_t20_snapshot_lock.json

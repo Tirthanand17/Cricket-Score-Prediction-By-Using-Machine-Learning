@@ -1,0 +1,94 @@
+{
+  "protocol": "odi-final-evaluation-preregistration-v1",
+  "created_before_final_holdout_open": true,
+  "created_before_final_holdout_predictions": true,
+  "single_use_evaluation": true,
+  "source": {
+    "dataset": "odi",
+    "archive": "odis_json.zip",
+    "archive_sha256": "28350ee04a2ee710f959de939eb2240f737e684a2f7f93e00f3c2be26e4f415e",
+    "split_protocol": "odi-chronological-split-v1",
+    "design_protocol": "odi-selected-design-v1"
+  },
+  "final_holdout": {
+    "locked_source_matches": 317,
+    "date_start": "2024-12-10",
+    "date_end": "2026-09-09",
+    "sequential_history_policy": "features may use outcomes from strictly earlier dates, including earlier dates inside the holdout, but same-date and future information are prohibited",
+    "model_retraining_inside_holdout": false,
+    "hyperparameter_changes_inside_holdout": false,
+    "feature_selection_inside_holdout": false
+  },
+  "point_model": {
+    "family": "extra_trees",
+    "feature_contract": "baseline_plus_player_priors",
+    "numeric_feature_count": 31,
+    "training_partitions": ["train", "tuning"],
+    "training_stride_balls": 6,
+    "weight_half_life_days": 1095.0,
+    "hyperparameters": {
+      "n_estimators": 300,
+      "min_samples_leaf": 5,
+      "max_depth": 24,
+      "max_features": 0.85,
+      "bootstrap": false,
+      "random_state": 43,
+      "n_jobs": 1
+    }
+  },
+  "calibration": {
+    "evidence_workflow_run_id": 34810686968,
+    "evidence_artifact_id": 10333829634,
+    "evidence_artifact_digest": "sha256:d6df77243dc44634ae51a272670d4d78a4a8554e168419c0524c8e1f6c12fb1e",
+    "fit_date_start": "2023-04-29",
+    "fit_date_end": "2024-02-25",
+    "check_date_start": "2024-02-28",
+    "check_date_end": "2024-12-08",
+    "fit_matches": 173,
+    "check_matches": 115,
+    "method": "checkpoint-specific symmetric split conformal around the frozen point prediction",
+    "levels": [0.50, 0.80, 0.90],
+    "checkpoint_corrections": {
+      "after_10_overs": {"50": 39.527022730960084, "80": 77.13426079522927, "90": 115.20274423178807},
+      "after_20_overs": {"50": 30.105660658411807, "80": 61.84467412658469, "90": 80.80405751515377},
+      "after_30_overs": {"50": 22.27727816172694, "80": 47.471230146363325, "90": 64.83928885598175},
+      "after_40_overs": {"50": 13.426548895646988, "80": 26.868693340624645, "90": 36.94942209254265},
+      "after_45_overs": {"50": 7.969700152863481, "80": 16.117111180912502, "90": 20.686363482483216}
+    },
+    "reference_check_mean_checkpoint_mae": 25.593925924937977,
+    "reference_check_checkpoint_mae": {
+      "after_10_overs": 41.558842258660675,
+      "after_20_overs": 33.91680186045555,
+      "after_30_overs": 27.168155759841238,
+      "after_40_overs": 15.49786349269889,
+      "after_45_overs": 9.827966253033521
+    },
+    "reference_90_macro_coverage": 0.9449026764869016,
+    "readiness_passed": true
+  },
+  "final_metrics": {
+    "primary": "unweighted mean MAE across fixed 10, 20, 30, 40, and 45 over checkpoints",
+    "checkpoint_overs": [10, 20, 30, 40, 45],
+    "report_point_metrics": ["mae", "rmse", "r2", "median_absolute_error", "within_10_runs", "within_20_runs", "within_30_runs", "p90_absolute_error", "p95_absolute_error"],
+    "report_interval_metrics": ["coverage", "mean_width", "median_width"],
+    "generic_accuracy_claim_allowed": false
+  },
+  "predeclared_final_gate": {
+    "point_mean_checkpoint_mae_max": 30.0,
+    "point_checkpoint_mae_max_relative_to_calibration_check": 1.25,
+    "coverage_90_macro_min": 0.85,
+    "coverage_90_macro_max": 0.96,
+    "coverage_90_each_checkpoint_min": 0.80,
+    "coverage_90_each_checkpoint_max": 0.99,
+    "require_nested_intervals": true
+  },
+  "governance": {
+    "final_results_must_be_reported_even_if_gate_fails": true,
+    "final_holdout_may_not_be_used_for_model_selection": true,
+    "final_holdout_may_not_be_used_for_hyperparameter_tuning": true,
+    "final_holdout_may_not_be_used_for_feature_selection": true,
+    "final_holdout_may_not_be_used_for_interval_recalibration": true,
+    "reruns_after_results_are_visible_are_not_valid_new_final_evidence": true,
+    "a_failed_final_gate_requires_a_new_version_and_fresh_future_or_external_evaluation_data": true
+  }
+}

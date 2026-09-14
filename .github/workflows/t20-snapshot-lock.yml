@@ -1,0 +1,92 @@
+name: t20-snapshot-lock
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [benchmark/t20-snapshot-lock]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: t20-snapshot-lock-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONPATH: src
+      SNAPSHOT_ID: locked-${{ github.run_id }}
+      RAW_ROOT: data/raw/cricsheet
+      SNAPSHOT_LOCK: config/cricsheet_t20_snapshot_lock.json
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install lightweight verification dependencies
+        run: pip install ruff pytest
+
+      - name: Validate snapshot-lock code
+        run: |
+          ruff check src tests scripts
+          pytest tests/unit/test_cricsheet_download.py
+
+      - name: Verify locked Cricsheet T20 archive
+        run: |
+          python scripts/download_cricsheet.py \
+            --dataset t20i \
+            --output-root "$RAW_ROOT" \
+            --snapshot-id "$SNAPSHOT_ID" \
+            --lock-file "$SNAPSHOT_LOCK"
+
+      - name: Show immutable source manifest
+        run: cat "$RAW_ROOT/t20i/$SNAPSHOT_ID/source_manifest.json"
+
+      - name: Write summary
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          snapshot = Path(os.environ["RAW_ROOT"]) / "t20i" / os.environ["SNAPSHOT_ID"]
+          manifest = json.loads((snapshot / "source_manifest.json").read_text(encoding="utf-8"))
+          archive = snapshot / manifest["archive"]
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          summary.write_text(
+              "\n".join([
+                  "# T20 Cricsheet Snapshot Lock Verification",
+                  "",
+                  f"- Dataset: {manifest['dataset']}",
+                  f"- Source: {manifest['source']}",
+                  f"- Archive: {manifest['archive']}",
+                  f"- SHA-256: `{manifest['sha256']}`",
+                  f"- Hash lock enforced: {manifest['sha256_locked']}",
+                  f"- Archive bytes: {archive.stat().st_size}",
+                  f"- Parser contract: {manifest['parser_contract']}",
+                  "- The exact source archive is preserved below as a workflow artifact.",
+              ]),
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Preserve exact locked source archive and manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: t20-cricsheet-locked-source-${{ github.run_id }}
+          retention-days: 90
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            data/raw/cricsheet/t20i/${{ env.SNAPSHOT_ID }}/source_manifest.json
+            data/raw/cricsheet/t20i/${{ env.SNAPSHOT_ID }}/t20s_json.zip
+            config/cricsheet_t20_snapshot_lock.json

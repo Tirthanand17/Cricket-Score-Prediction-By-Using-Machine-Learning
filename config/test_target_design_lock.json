@@ -1,0 +1,136 @@
+{
+  "protocol": "test-target-design-v1",
+  "created_before_model_training": true,
+  "created_before_final_holdout_open": true,
+  "source": {
+    "dataset": "test",
+    "archive": "tests_json.zip",
+    "archive_sha256": "6be466e44c109f5e6cb73577ae078f81bdbec786240081512f0e6e33cd1004f2"
+  },
+  "split_protocol": "test-chronological-split-v1",
+  "research_evidence": {
+    "workflow_run_id": 34814981695,
+    "artifact_id": 10335418468,
+    "artifact_digest": "sha256:ef296a672799ed1c86531abef6aa0fca6b60e3512de37fbd4c91d5531d18c1bb",
+    "protocol": "test-pre-final-target-research-v1",
+    "pre_final_matches": 827,
+    "first_innings": 827,
+    "calibration_partition_structural_labels_inspected": true,
+    "calibration_partition_model_residuals_inspected": false,
+    "final_holdout_labels_inspected": false
+  },
+  "target": {
+    "innings": 1,
+    "name": "observed_terminal_first_innings_runs",
+    "type": "continuous_runs",
+    "description": "Official observed first-innings terminal total, including strategically declared innings rather than an estimated all-out counterfactual.",
+    "terminal_states_in_scope": ["all_out", "declared", "other", "forfeited"],
+    "declaration_is_input_feature": false,
+    "terminal_reason_is_input_feature": false,
+    "terminal_reason_is_diagnostic_metadata": true
+  },
+  "checkpoint_policy": {
+    "basis": "legal_balls_elapsed",
+    "checkpoints": {
+      "after_20_overs": 120,
+      "after_40_overs": 240,
+      "after_60_overs": 360,
+      "after_80_overs": 480,
+      "after_100_overs": 600
+    },
+    "minimum_observed_pre_final_availability": {
+      "after_20_overs": 0.9951632406287787,
+      "after_40_overs": 0.9637243047158404,
+      "after_60_overs": 0.8657799274486094,
+      "after_80_overs": 0.694074969770254,
+      "after_100_overs": 0.5235792019347038
+    },
+    "fixed_length_innings_assumption_allowed": false,
+    "balls_remaining_feature_allowed": false,
+    "fixed_length_score_projection_allowed": false
+  },
+  "feature_policy": {
+    "future_information_allowed": false,
+    "same_start_date_history_allowed": false,
+    "declaration_flag_allowed_as_predictor": false,
+    "terminal_reason_allowed_as_predictor": false,
+    "precise_day_or_session_feature_available": false,
+    "history_prior_strength": 8.0,
+    "history_cold_start_score": 300.0,
+    "initial_state_features": [
+      "current_runs", "current_wickets", "wickets_in_hand", "legal_balls",
+      "current_run_rate", "runs_last_12", "runs_last_30", "runs_last_60",
+      "wickets_last_30", "wickets_last_60", "dot_rate_last_30",
+      "boundary_rate_last_30", "checkpoint_code"
+    ],
+    "initial_history_features": [
+      "global_prior_score", "batting_team_prior_score", "batting_team_prior_matches",
+      "bowling_team_prior_conceded", "bowling_team_prior_matches",
+      "venue_prior_score", "venue_prior_matches"
+    ]
+  },
+  "model_selection_policy": {
+    "fit_target": "remaining_runs",
+    "prediction_reconstruction": "current_runs + max(0, predicted_remaining_runs)",
+    "training_partition": "train",
+    "selection_partition": "tuning",
+    "training_weight_policy": "equal_total_weight_per_match",
+    "calibration_partition_may_select_point_model": false,
+    "candidate_models": {
+      "extra_trees": {
+        "n_estimators": 600,
+        "min_samples_leaf": 2,
+        "max_features": 0.9,
+        "random_state": 42,
+        "n_jobs": -1
+      },
+      "hist_gradient_boosting": {
+        "max_iter": 400,
+        "learning_rate": 0.04,
+        "max_leaf_nodes": 31,
+        "l2_regularization": 1.0,
+        "random_state": 42
+      },
+      "xgboost": {
+        "n_estimators": 700,
+        "learning_rate": 0.03,
+        "max_depth": 6,
+        "min_child_weight": 3.0,
+        "subsample": 0.9,
+        "colsample_bytree": 0.9,
+        "objective": "reg:squarederror",
+        "random_state": 42,
+        "n_jobs": 1
+      }
+    },
+    "tie_break_order": ["macro_checkpoint_mae", "macro_checkpoint_rmse", "model_name"]
+  },
+  "evaluation_policy": {
+    "primary_selection_metric": "macro_checkpoint_mae",
+    "secondary_selection_metric": "macro_checkpoint_rmse",
+    "point_metrics": [
+      "mae", "rmse", "r2", "median_absolute_error", "within_20_runs",
+      "within_30_runs", "within_40_runs", "within_50_runs", "within_75_runs",
+      "p90_absolute_error", "p95_absolute_error"
+    ],
+    "prediction_interval_levels": [50, 80, 90],
+    "interval_metrics": ["coverage", "mean_width", "median_width"],
+    "diagnostics_must_be_stratified_by_terminal_reason": true,
+    "generic_accuracy_claim_allowed": false
+  },
+  "partition_use": {
+    "train": "fit candidate point models and train-time feature transforms",
+    "tuning": "select model family and fixed hyperparameters using frozen checkpoint metrics",
+    "calibration": "calibrate prediction intervals and perform pre-final calibration diagnostics after point design is frozen",
+    "final_holdout": "single preregistered final historical evaluation only; must remain unopened until all model and calibration design is frozen"
+  },
+  "model_training_allowed": true,
+  "final_holdout": {
+    "date_start": "2024-08-21",
+    "date_end": "2026-08-27",
+    "source_matches": 91,
+    "opened": false,
+    "score_labels_inspected": false,
+    "predictions_generated": false
+  }
+}

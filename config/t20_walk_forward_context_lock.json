@@ -1,0 +1,35 @@
+{
+  "protocol_id": "t20-player-context-walk-forward-v1",
+  "status": "pre-final-holdout-frozen",
+  "dataset_sha256": "966b20e62138fe38e2112935080e29f6c48db3bb5fc15dc6c51cea61079c9391",
+  "formats": ["T20", "IT20"],
+  "prediction_date_basis": "normalized-calendar-date",
+  "history_eligibility": "source-match-date-strictly-less-than-prediction-date",
+  "same_day_policy": "exclude-all-matches-on-prediction-date",
+  "advance_policy": "apply-completed-dates-only-when-next-prediction-date-is-later",
+  "request_order": "nondecreasing-prediction-date",
+  "future_archive_policy": "future-rows-may-be-loaded-but-must-remain-inert-until-eligible",
+  "unknown_player_defaults": {
+    "batter_prior_strike_rate": 125.0,
+    "batter_prior_boundary_rate": 0.15,
+    "batter_prior_experience": 0.0,
+    "bowler_prior_economy": 8.0,
+    "bowler_prior_dot_rate": 0.35,
+    "bowler_prior_wicket_rate": 0.04,
+    "bowler_prior_experience": 0.0
+  },
+  "parity_gate": {
+    "partition": "validation-tuning-plus-calibration-only",
+    "require_exact_player_feature_parity": true,
+    "final_holdout_predictions_allowed": false,
+    "final_holdout_metrics_allowed": false
+  },
+  "final_evaluation_policy": {
+    "model_artifact_fixed_before_first-test-prediction": true,
+    "context-refresh-code-fixed-before-first-test-prediction": true,
+    "all-matches-on-same-date-use-identical-start-of-date-player-history": true,
+    "later-test-dates-may-use-completed-earlier-test-dates": true,
+    "model-refit-during-final-holdout": false,
+    "hyperparameter-or-feature-changes-after-final-results": false
+  }
+}

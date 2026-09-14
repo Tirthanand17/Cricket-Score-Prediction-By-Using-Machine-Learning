@@ -1,0 +1,287 @@
+name: t20-final-holdout-once-v2
+
+on:
+  push:
+    branches: [benchmark/t20-final-holdout-once]
+    paths:
+      - "config/OPEN_T20_FINAL_HOLDOUT_V2.txt"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: t20-final-holdout-one-shot-v2
+  cancel-in-progress: false
+
+jobs:
+  final-evaluation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+      PYTHONUNBUFFERED: "1"
+      SNAPSHOT_ID: final-${{ github.run_id }}
+      RAW_ROOT: data/raw/cricsheet
+      PROCESSED_DIR: data/processed/t20-final-holdout
+      ARTIFACT_ROOT: frozen-artifact
+      PORTABLE_DIR: frozen-artifact/models/t20-player-live-v2-repro-b
+      PREDICTIONS_OUTPUT: reports/t20_final_holdout_predictions.parquet
+      REPORT_OUTPUT: reports/t20_final_holdout_report.json
+      ARTIFACT_METADATA_OUTPUT: reports/t20_final_frozen_artifact_metadata.json
+      SNAPSHOT_LOCK: config/cricsheet_t20_snapshot_lock.json
+      CANDIDATE_LOCK: config/t20_player_live_candidate_lock.json
+      CONTEXT_LOCK: config/t20_walk_forward_context_lock.json
+      EVALUATION_LOCK: config/t20_final_holdout_evaluation_lock.json
+      CONSTRAINTS: constraints/t20-frozen.txt
+
+    steps:
+      - name: Refuse GitHub reruns of the irreversible workflow
+        run: |
+          test "$GITHUB_RUN_ATTEMPT" = "1" || {
+            echo "This final-holdout workflow may not be rerun after its first attempt."
+            exit 1
+          }
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up frozen Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.14"
+          cache: pip
+
+      - name: Install frozen project environment
+        run: |
+          python -m pip install pip==26.2.1
+          pip install -e ".[api,dev]" -c "$CONSTRAINTS"
+          python -m pip check
+
+      - name: Verify preregistered code and locks before artifact download
+        run: |
+          ruff check \
+            src/cricket_predictor/modeling/portable.py \
+            scripts/evaluate_t20_final_holdout_once.py \
+            scripts/verify_t20_candidate_lock.py
+          pytest -q \
+            tests/unit/test_portable_model.py \
+            tests/unit/test_player_history.py \
+            tests/unit/test_player_walk_forward.py \
+            tests/unit/test_predictor_serving.py
+          python scripts/verify_t20_candidate_lock.py \
+            --candidate-lock "$CANDIDATE_LOCK" \
+            --dataset-lock "$SNAPSHOT_LOCK"
+          python scripts/verify_t20_walk_forward_context_lock.py \
+            --context-lock "$CONTEXT_LOCK" \
+            --candidate-lock "$CANDIDATE_LOCK" \
+            --dataset-lock "$SNAPSHOT_LOCK"
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          marker = Path("config/OPEN_T20_FINAL_HOLDOUT_V2.txt").read_text(encoding="utf-8").strip()
+          if marker != "OPEN-1142-FINAL":
+              raise SystemExit("final-holdout marker token is invalid")
+          lock = json.loads(Path(os.environ["EVALUATION_LOCK"]).read_text(encoding="utf-8"))
+          if lock["protocol"] != "t20-final-holdout-one-shot-v1":
+              raise SystemExit("final evaluation protocol drifted")
+          if lock["created_before_final_holdout_open"] is not True:
+              raise SystemExit("final evaluation was not preregistered")
+          if lock["post_holdout_model_selection_allowed"] is not False:
+              raise SystemExit("post-holdout model selection must remain forbidden")
+          frozen = lock["frozen_artifact"]
+          required = [
+              "source_workflow_run_id",
+              "artifact_id",
+              "artifact_name",
+              "artifact_digest",
+              "model_version",
+              "package_bytes",
+              "feature_count",
+          ]
+          missing = [name for name in required if name not in frozen]
+          if missing:
+              raise SystemExit(f"final artifact lock is incomplete: {missing}")
+          attempts = lock.get("pre_exposure_attempts", [])
+          if not any(
+              int(item.get("workflow_run_id", -1)) == 34805854513
+              and item.get("final_holdout_predictions_generated") is False
+              for item in attempts
+          ):
+              raise SystemExit("pre-exposure failed attempt is not recorded in lock")
+          with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as handle:
+              handle.write(f"FROZEN_RUN_ID={int(frozen['source_workflow_run_id'])}\n")
+              handle.write(f"FROZEN_ARTIFACT_ID={int(frozen['artifact_id'])}\n")
+              handle.write(f"FROZEN_ARTIFACT_NAME={frozen['artifact_name']}\n")
+              handle.write(f"FROZEN_ARTIFACT_DIGEST={frozen['artifact_digest']}\n")
+          print("pre_artifact_final_gate=passed")
+          print("final_holdout_predictions_generated=0")
+          PY
+
+      - name: Verify immutable GitHub Actions artifact identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$(dirname "$ARTIFACT_METADATA_OUTPUT")"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$FROZEN_ARTIFACT_ID" > "$ARTIFACT_METADATA_OUTPUT"
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          metadata = json.loads(Path(os.environ["ARTIFACT_METADATA_OUTPUT"]).read_text(encoding="utf-8"))
+          expected_name = os.environ["FROZEN_ARTIFACT_NAME"]
+          expected_digest = os.environ["FROZEN_ARTIFACT_DIGEST"]
+          if metadata["name"] != expected_name:
+              raise SystemExit("frozen Actions artifact name drifted")
+          observed_digest = metadata.get("digest")
+          if observed_digest != expected_digest:
+              raise SystemExit(
+                  f"frozen Actions artifact digest drifted: expected={expected_digest} observed={observed_digest}"
+              )
+          if metadata.get("expired") is True:
+              raise SystemExit("frozen Actions artifact has expired")
+          print("actions_artifact_identity=passed")
+          PY
+
+      - name: Download exact frozen artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.FROZEN_ARTIFACT_NAME }}
+          path: frozen-artifact
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ env.FROZEN_RUN_ID }}
+
+      - name: Verify frozen model package before any final data prediction
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          from cricket_predictor.modeling.portable import verify_t20_portable_bundle
+
+          lock = json.loads(Path(os.environ["EVALUATION_LOCK"]).read_text(encoding="utf-8"))
+          frozen = lock["frozen_artifact"]
+          manifest = verify_t20_portable_bundle(Path(os.environ["PORTABLE_DIR"]))
+          checks = {
+              "model_version": str(manifest["model_version"]) == str(frozen["model_version"]),
+              "package_bytes": int(manifest["package_bytes"]) == int(frozen["package_bytes"]),
+              "feature_count": len(manifest["features"]) == int(frozen["feature_count"]),
+          }
+          failed = [name for name, passed in checks.items() if not passed]
+          if failed:
+              raise SystemExit(f"frozen model package lock mismatch: {failed}")
+          print("portable_model_identity=passed")
+          print("final_holdout_predictions_generated=0")
+          PY
+
+      - name: Materialize exact locked Cricsheet source
+        run: |
+          python scripts/download_cricsheet.py \
+            --dataset t20i \
+            --output-root "$RAW_ROOT" \
+            --snapshot-id "$SNAPSHOT_ID" \
+            --lock-file "$SNAPSHOT_LOCK" \
+            --extract
+
+      - name: Build exact normalized T20 dataset
+        run: |
+          python scripts/build_dataset.py \
+            --extracted-dir "$RAW_ROOT/t20i/$SNAPSHOT_ID/extracted" \
+            --output-dir "$PROCESSED_DIR" \
+            --match-types T20 IT20
+
+      - name: Open the preregistered 1,142-match final holdout exactly once
+        run: |
+          python scripts/evaluate_t20_final_holdout_once.py \
+            --data-dir "$PROCESSED_DIR" \
+            --portable-model-dir "$PORTABLE_DIR" \
+            --evaluation-lock "$EVALUATION_LOCK" \
+            --predictions-output "$PREDICTIONS_OUTPUT" \
+            --report-output "$REPORT_OUTPUT" \
+            --confirmation OPEN-1142-FINAL
+
+      - name: Verify historical result integrity without selecting a new model
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(Path(os.environ["REPORT_OUTPUT"]).read_text(encoding="utf-8"))
+          if report["final_holdout_opened"] is not True:
+              raise SystemExit("final report does not record holdout exposure")
+          if report["post_holdout_model_selection_allowed"] is not False:
+              raise SystemExit("final report incorrectly allows post-holdout model selection")
+          if int(report["matches"]) != 1142:
+              raise SystemExit("final report match count drifted")
+          if report["player_serving_parity"]["status"] != "passed":
+              raise SystemExit("final serving parity failed")
+          if float(report["player_serving_parity"]["max_absolute_feature_delta"]) != 0.0:
+              raise SystemExit("final serving parity was not exact")
+          print("final_result_integrity=passed")
+          print("post_holdout_model_selection_allowed=false")
+          PY
+
+      - name: Write immutable final benchmark summary
+        if: success()
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(Path(os.environ["REPORT_OUTPUT"]).read_text(encoding="utf-8"))
+          point = report["point"]
+          cp = report["at_fixed_checkpoints"]
+          targets = report["fixed_targets"]
+          lines = [
+              "# One-shot T20 Final Historical Holdout",
+              "",
+              "The final chronological holdout has now been opened. Model selection is permanently closed for this benchmark.",
+              "",
+              f"- Matches: {report['matches']}",
+              f"- Rows: {report['rows']}",
+              f"- Overall MAE: {point['mae']:.4f}",
+              f"- Overall within +/-20: {point['within_20_runs']:.4%}",
+              f"- 10 overs within +/-30: {cp['after_10_overs']['within_30_runs']:.4%}",
+              f"- 15 overs within +/-20: {cp['after_15_overs']['within_20_runs']:.4%}",
+              f"- 18 overs within +/-20: {cp['after_18_overs']['within_20_runs']:.4%}",
+              f"- 90% interval coverage: {report['interval_90']['coverage']:.4%}",
+              f"- 10-over target met: {targets['after_10_overs_within_30_runs']['met']}",
+              f"- 15-over target met: {targets['after_15_overs_within_20_runs']['met']}",
+              f"- 18-over target met: {targets['after_18_overs_within_20_runs']['met']}",
+              f"- 90% interval target met: {targets['interval_90_coverage']['met']}",
+              "- Generic 90% accuracy claim: forbidden",
+          ]
+          Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text("\n".join(lines), encoding="utf-8")
+          PY
+
+      - name: Preserve final predictions, report, and preregistration evidence
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: t20-final-holdout-${{ github.run_id }}
+          retention-days: 90
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            reports/t20_final_holdout_predictions.parquet
+            reports/t20_final_holdout_report.json
+            reports/t20_final_frozen_artifact_metadata.json
+            config/OPEN_T20_FINAL_HOLDOUT_V2.txt
+            config/t20_final_holdout_evaluation_lock.json
+            config/t20_player_live_candidate_lock.json
+            config/t20_walk_forward_context_lock.json
+            config/cricsheet_t20_snapshot_lock.json
+            constraints/t20-frozen.txt
+            frozen-artifact/models/t20-player-live-v2-repro-b/manifest.json
+            data/raw/cricsheet/t20i/${{ env.SNAPSHOT_ID }}/source_manifest.json
+            data/processed/t20-final-holdout/dataset_manifest.json

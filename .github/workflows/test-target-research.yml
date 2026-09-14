@@ -1,0 +1,152 @@
+name: test-target-research
+
+on:
+  push:
+    branches: [feature/test-historical-research]
+    paths:
+      - "config/RUN_TEST_TARGET_RESEARCH.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-target-research
+  cancel-in-progress: true
+
+jobs:
+  research:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PYTHONUNBUFFERED: "1"
+      SNAPSHOT_ID: test-target-${{ github.run_id }}
+      RAW_ROOT: data/raw/cricsheet
+      DATA_DIR: data/processed/test-target-${{ github.run_id }}
+      SOURCE_PROFILE: reports/test_source_profile.json
+      TARGET_REPORT: reports/test_target_research.json
+      SNAPSHOT_LOCK: config/cricsheet_test_snapshot_lock.json
+      SPLIT_LOCK: config/test_split_lock.json
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Confirm target-research trigger marker
+        run: test "$(cat config/RUN_TEST_TARGET_RESEARCH.txt)" = "RUN-ONCE-TEST-TARGET-RESEARCH-2"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          python -m pip check
+
+      - name: Validate target-research code before reading labels
+        run: |
+          ruff check scripts/research_test_targets.py tests/unit/test_test_target_research.py
+          pytest -q tests/unit/test_test_target_research.py tests/unit/test_test_profile.py tests/unit/test_test_research_locks.py
+
+      - name: Materialize exact locked Test source
+        run: |
+          python scripts/download_cricsheet.py \
+            --dataset test \
+            --output-root "$RAW_ROOT" \
+            --snapshot-id "$SNAPSHOT_ID" \
+            --lock-file "$SNAPSHOT_LOCK" \
+            --extract
+
+      - name: Build exact normalized Test dataset
+        run: |
+          python scripts/build_dataset.py \
+            --extracted-dir "$RAW_ROOT/test/$SNAPSHOT_ID/extracted" \
+            --output-dir "$DATA_DIR" \
+            --match-types Test
+
+      - name: Reproduce metadata profile and verify locks
+        run: |
+          python scripts/profile_test_dataset.py \
+            --data-dir "$DATA_DIR" \
+            --output "$SOURCE_PROFILE"
+          python scripts/verify_test_research_locks.py \
+            --source-manifest "$RAW_ROOT/test/$SNAPSHOT_ID/source_manifest.json" \
+            --profile "$SOURCE_PROFILE" \
+            --snapshot-lock "$SNAPSHOT_LOCK" \
+            --split-lock "$SPLIT_LOCK"
+
+      - name: Inspect only pre-final Test target structure
+        run: |
+          python scripts/research_test_targets.py \
+            --data-dir "$DATA_DIR" \
+            --split-lock "$SPLIT_LOCK" \
+            --output "$TARGET_REPORT"
+
+      - name: Verify final holdout stayed closed
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(Path(os.environ["TARGET_REPORT"]).read_text(encoding="utf-8"))
+          if report["final_holdout_opened"] is not False:
+              raise SystemExit("Test final holdout was opened")
+          if report["final_holdout_score_labels_inspected"] is not False:
+              raise SystemExit("Test final-holdout score labels were inspected")
+          if report["model_training_performed"] is not False:
+              raise SystemExit("Test model training occurred before target lock")
+          if report["target_locked"] is not False:
+              raise SystemExit("Test target was locked inside exploratory research")
+          print("test_target_research_gate=passed")
+          print("final_holdout_opened=false")
+          print("model_training_performed=false")
+          PY
+
+      - name: Write target-research summary
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(Path(os.environ["TARGET_REPORT"]).read_text(encoding="utf-8"))
+          lines = [
+              "# Test pre-final target research",
+              "",
+              f"- Pre-final source matches: **{report['source_matches_pre_final']}**",
+              f"- First innings: **{report['first_innings']}**",
+              f"- Declaration fraction: **{report['first_innings_declaration_fraction']:.2%}**",
+              f"- Terminal reasons: {report['first_innings_terminal_reason_counts']}",
+              f"- Score distribution: {report['first_innings_score_distribution']}",
+              f"- Legal-ball distribution: {report['first_innings_legal_ball_distribution']}",
+              "- Final holdout opened: false",
+              "- Model training performed: false",
+              "",
+              "## Candidate checkpoint availability",
+          ]
+          for name, values in report["checkpoint_availability"].items():
+              lines.append(
+                  f"- {name}: {values['eligible_innings']} innings "
+                  f"({values['eligible_fraction']:.2%})"
+              )
+          Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text("\n".join(lines), encoding="utf-8")
+          PY
+
+      - name: Preserve Test target-research evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-target-research-${{ github.run_id }}
+          retention-days: 90
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            reports/test_source_profile.json
+            reports/test_target_research.json
+            data/raw/cricsheet/test/${{ env.SNAPSHOT_ID }}/source_manifest.json
+            data/processed/test-target-${{ github.run_id }}/dataset_manifest.json
+            config/cricsheet_test_snapshot_lock.json
+            config/test_split_lock.json
+            docs/TEST_TARGET_RESEARCH_PROTOCOL.md

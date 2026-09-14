@@ -14,14 +14,21 @@ from cricket_predictor.domain.schemas import (
     ODIInningsTotalPrediction,
     ODIPredictionRequest,
     T20PredictionRequest,
+    TestInningsTotalPrediction,
+    TestPredictionRequest,
 )
 from cricket_predictor.features.odi_context_store import (
     ODIServingContextStore,
     load_odi_serving_context_store,
 )
 from cricket_predictor.features.player_context_io import load_t20_player_context_store
+from cricket_predictor.features.test_context_store import (
+    TestServingContextStore,
+    load_test_serving_context_store,
+)
 from cricket_predictor.modeling.odi_serving import ODIModelBundle, load_odi_bundle
 from cricket_predictor.modeling.t20 import T20ModelBundle, load_t20_bundle
+from cricket_predictor.modeling.test_serving import TestModelBundle, load_test_bundle
 from cricket_predictor.service.model_registry import production_model_registry
 from cricket_predictor.service.odi_predictor import predict_live_odi
 from cricket_predictor.service.predictor import (
@@ -30,10 +37,11 @@ from cricket_predictor.service.predictor import (
     model_requires_player_context,
     predict_live_t20,
 )
+from cricket_predictor.service.test_predictor import predict_live_test
 
 app = FastAPI(
     title="Cricket Score Prediction API",
-    version="0.3.0",
+    version="0.4.0",
     description="Format-aware cricket innings score forecasting service.",
 )
 
@@ -114,6 +122,34 @@ def load_configured_odi_context() -> ODIServingContextStore:
         raise RuntimeError(f"failed to load ODI context: {context_path}") from exc
 
 
+@lru_cache(maxsize=1)
+def load_configured_test_model() -> TestModelBundle:
+    configured = os.getenv("TEST_MODEL_PATH")
+    if not configured:
+        raise RuntimeError("TEST_MODEL_PATH is not configured")
+    model_path = Path(configured)
+    if not model_path.is_file():
+        raise RuntimeError(f"configured Test model does not exist: {model_path}")
+    try:
+        return load_test_bundle(model_path)
+    except (OSError, TypeError, ValueError) as exc:
+        raise RuntimeError(f"failed to load Test model: {model_path}") from exc
+
+
+@lru_cache(maxsize=1)
+def load_configured_test_context() -> TestServingContextStore:
+    configured = os.getenv("TEST_CONTEXT_PATH")
+    if not configured:
+        raise RuntimeError("TEST_CONTEXT_PATH is not configured")
+    context_path = Path(configured)
+    if not context_path.is_file():
+        raise RuntimeError(f"configured Test context does not exist: {context_path}")
+    try:
+        return load_test_serving_context_store(context_path)
+    except (OSError, TypeError, ValueError) as exc:
+        raise RuntimeError(f"failed to load Test context: {context_path}") from exc
+
+
 @app.get("/health", tags=["system"])
 def health() -> dict[str, str]:
     return {"status": "ok", "service": "cricket-score-prediction"}
@@ -177,6 +213,25 @@ def current_odi_model() -> dict[str, str | bool]:
     }
 
 
+@app.get("/v1/models/test/current", tags=["models"])
+def current_test_model() -> dict[str, str | bool]:
+    try:
+        bundle = load_configured_test_model()
+        context = load_configured_test_context()
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    return {
+        "format": "TEST",
+        "model_version": bundle.version,
+        "feature_count": str(len(bundle.features)),
+        "context_before": context.before_date,
+        "checkpoint_only_predictions": True,
+    }
+
+
 @app.post(
     "/v1/predict/t20/innings-total",
     response_model=InningsTotalPrediction,
@@ -208,6 +263,28 @@ def predict_odi_total(request: ODIPredictionRequest) -> ODIInningsTotalPredictio
         bundle = load_configured_odi_model()
         context = load_configured_odi_context()
         return predict_live_odi(request, bundle, context)
+    except PredictionInputError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+
+
+@app.post(
+    "/v1/predict/test/innings-total",
+    response_model=TestInningsTotalPrediction,
+    tags=["predictions"],
+)
+def predict_test_total(request: TestPredictionRequest) -> TestInningsTotalPrediction:
+    try:
+        bundle = load_configured_test_model()
+        context = load_configured_test_context()
+        return predict_live_test(request, bundle, context)
     except PredictionInputError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

@@ -23,6 +23,39 @@ def _partition_mask(dates: pd.Series, spec: dict) -> pd.Series:
     return (dates >= start) & (dates <= end)
 
 
+def _first_innings_quality(
+    *,
+    matches: pd.DataFrame,
+    innings: pd.DataFrame,
+) -> dict[str, object]:
+    schedules = matches[["match_id", "scheduled_balls", "balls_per_over"]].copy()
+    first = innings[innings["innings_no"] == 1].copy()
+    first = first.merge(schedules, on="match_id", how="inner", validate="many_to_one")
+    first = first[first["scheduled_balls"].notna()].copy()
+    first["schedule_delta_balls"] = (
+        first["legal_balls"].astype(float) - first["scheduled_balls"].astype(float)
+    )
+
+    overrun = first[first["schedule_delta_balls"] > 0]
+    ambiguous_short = first[
+        (first["schedule_delta_balls"] < 0) & (first["final_wickets"] < 10)
+    ]
+    max_overrun = (
+        int(overrun["schedule_delta_balls"].max()) if not overrun.empty else 0
+    )
+    return {
+        "first_innings_with_schedule": int(len(first)),
+        "schedule_overrun_matches": int(overrun["match_id"].nunique()),
+        "max_schedule_overrun_balls": max_overrun,
+        "schedule_overrun_match_ids_sample": sorted(
+            overrun["match_id"].astype(str).unique()
+        )[:20],
+        "ambiguous_short_non_allout_matches": int(
+            ambiguous_short["match_id"].nunique()
+        ),
+    }
+
+
 def build_research_features(
     *,
     matches: pd.DataFrame,
@@ -54,6 +87,10 @@ def build_research_features(
     research_deliveries = deliveries[
         deliveries["match_id"].astype(str).isin(allowed_ids)
     ].copy()
+    quality = _first_innings_quality(
+        matches=research_matches,
+        innings=research_innings,
+    )
 
     features = build_odi_first_innings_features(
         matches=research_matches,
@@ -99,6 +136,7 @@ def build_research_features(
         "final_holdout_date_end": final_spec["date_end"],
         "feature_count": len(ODI_NUMERIC_FEATURES),
         "features": list(ODI_NUMERIC_FEATURES),
+        "data_quality": quality,
         "partitions": partition_report,
     }
     return partitions, report

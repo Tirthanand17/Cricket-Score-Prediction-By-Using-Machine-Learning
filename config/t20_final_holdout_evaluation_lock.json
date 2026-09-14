@@ -1,0 +1,60 @@
+{
+  "protocol": "t20-final-holdout-one-shot-v1",
+  "created_before_final_holdout_open": true,
+  "final_holdout_expected_matches": 1142,
+  "post_holdout_model_selection_allowed": false,
+  "generic_90_percent_accuracy_claim_allowed": false,
+  "dataset": {
+    "source": "Cricsheet T20/IT20 locked snapshot",
+    "archive_sha256": "966b20e62138fe38e2112935080e29f6c48db3bb5fc15dc6c51cea61079c9391",
+    "normalized_source_matches": 5700
+  },
+  "frozen_artifact": {
+    "source_workflow_run_id": 34800490994,
+    "artifact_id": 10331627477,
+    "artifact_name": "t20-portable-artifact-34800490994",
+    "model_version": "t20-player-live-frozen-20260914T030024Z",
+    "package_bytes": 4684457275,
+    "feature_count": 32
+  },
+  "reporting": {
+    "primary_metric": "mae",
+    "secondary_metrics": [
+      "rmse",
+      "median_absolute_error",
+      "p90_absolute_error",
+      "p95_absolute_error",
+      "within_5_runs",
+      "within_10_runs",
+      "within_15_runs",
+      "within_20_runs",
+      "within_25_runs",
+      "within_30_runs"
+    ],
+    "required_breakdowns": [
+      "powerplay",
+      "middle",
+      "death",
+      "after_6_overs",
+      "after_10_overs",
+      "after_15_overs",
+      "after_18_overs"
+    ]
+  },
+  "preregistered_targets": {
+    "after_10_overs_within_30_runs": {
+      "minimum": 0.9
+    },
+    "after_15_overs_within_20_runs": {
+      "minimum": 0.9
+    },
+    "after_18_overs_within_20_runs": {
+      "minimum": 0.9
+    },
+    "interval_90_coverage": {
+      "minimum": 0.88,
+      "maximum": 0.92
+    }
+  },
+  "claim_rule": "Always name the run tolerance, interval coverage, and innings checkpoint. Never describe a tolerance hit rate or interval coverage as generic accuracy."
+}

@@ -6,7 +6,7 @@
     "research_validation_does_not_imply_serving_readiness": true,
     "serving_feature_contract_must_match_validated_feature_contract": true,
     "spent_final_holdouts_may_not_be_used_for_serving_design_selection": true,
-    "new_serving_code_may_be_tested_with synthetic_or_pre_final_data_only": true,
+    "new_serving_code_may_be_tested_with_synthetic_or_pre_final_data_only": true,
     "generic_accuracy_claim_allowed": false
   },
   "T20": {
@@ -14,7 +14,7 @@
     "serving_status": "existing_bundle_and_api",
     "artifact_env": "T20_MODEL_PATH",
     "endpoint": "/v1/predict/t20/innings-total",
-    "next_action": "preserve backward compatibility while adding common registry"
+    "integration_status": "preserved_backward_compatible"
   },
   "ODI": {
     "research_status": "validated_final_holdout_consumed",
@@ -34,10 +34,22 @@
       "bowler_prior_legal_balls",
       "bowler_prior_matches"
     ],
-    "serving_status": "blocked_until_deployable_player_context_and_bundle_are_frozen",
-    "artifact_env_reserved": "ODI_MODEL_PATH",
+    "serving_status": "deployable_bundle_context_and_api_implemented",
+    "artifact_env": ["ODI_MODEL_PATH", "ODI_CONTEXT_PATH"],
+    "endpoint": "/v1/predict/odi/innings-total",
+    "uncertainty_policy": "calibrated intervals only at exact 10/20/30/40/45-over checkpoints; point-only between checkpoints",
+    "production_evidence": {
+      "record": "reports/odi_production_artifact_record.json",
+      "workflow_run_id": 34822858068,
+      "artifact_id": 10338793529,
+      "artifact_digest": "sha256:19dab49407b149a3342d8b0e4376dd45f15ec32715521786b54d69599a1bf667",
+      "model_version": "odi-extra-trees-validated-v1",
+      "model_sha256": "52e82449600eb47128831d6781429a895a309701a004bdcaff7356c27f99a842",
+      "context_before": "2026-09-14",
+      "context_sha256": "4538544935f18aea85d6a1cf4222a548618434f21987787f6ecd83bb26028e4d"
+    },
     "forbidden_shortcut": "do not serve the 22-feature baseline as if it were the validated 31-feature model",
-    "next_action": "build strict-before-match-date ODI player context store and deployable bundle contract"
+    "integration_status": "complete_pending_full_branch_ci"
   },
   "TEST": {
     "research_status": "validated_final_holdout_consumed",
@@ -47,6 +59,7 @@
     "artifact_env_reserved": "TEST_MODEL_PATH",
     "checkpoint_policy": [20, 40, 60, 80, 100],
     "forbidden_shortcut": "do not invent fixed innings length, balls remaining or declaration-as-input features",
-    "next_action": "build checkpoint-aware deployable bundle after ODI integration is complete"
-  }
+    "next_action": "derive and freeze the exact 20-feature checkpoint-aware live contract, then implement a deployable Test bundle without reusing the spent final holdout"
+  },
+  "next_phase": "TEST_SERVING_INTEGRATION"
 }

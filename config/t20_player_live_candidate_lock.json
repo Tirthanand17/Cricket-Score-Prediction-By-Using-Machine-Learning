@@ -1,7 +1,8 @@
 {
   "candidate_id": "t20-player-live-extra-trees-v1",
-  "status": "calibration-confirmed-final-holdout-unopened",
+  "status": "pre-final-revalidation-required-after-player-prior-parity-fix",
   "dataset_sha256": "966b20e62138fe38e2112935080e29f6c48db3bb5fc15dc6c51cea61079c9391",
+  "feature_semantics_revision": "player-priors-strict-asof-before-date-v2",
   "feature_contract": [
     "current_runs",
     "current_wickets",
@@ -78,7 +79,7 @@
   "final_evaluation": {
     "partition": "hidden-final-test",
     "matches": 1142,
-    "exposure_policy": "one-shot after artifact, context-refresh protocol, and tests are frozen",
+    "exposure_policy": "blocked until corrected feature semantics pass tuning, calibration, artifact, and walk-forward parity gates",
     "metric_definition_locked": true
   }
 }

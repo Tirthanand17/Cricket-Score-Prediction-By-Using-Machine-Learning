@@ -1,0 +1,127 @@
+name: odi-historical-data-profile
+
+on:
+  push:
+    branches: [feature/odi-historical-research]
+    paths:
+      - "config/RUN_ODI_HISTORICAL_DATA_PROFILE.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: odi-historical-data-profile
+  cancel-in-progress: true
+
+jobs:
+  profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PYTHONUNBUFFERED: "1"
+      SNAPSHOT_ID: odi-${{ github.run_id }}
+      RAW_ROOT: data/raw/cricsheet
+      PROCESSED_DIR: data/processed/odi-${{ github.run_id }}
+      REPORT_PATH: reports/odi_data_profile.json
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          python -m pip check
+
+      - name: Validate ODI ingestion and profiling code
+        run: |
+          ruff check \
+            src/cricket_predictor/ingestion/cricsheet.py \
+            scripts/download_cricsheet.py \
+            scripts/profile_odi_dataset.py \
+            tests/unit/test_cricsheet_download.py \
+            tests/unit/test_odi_profile.py
+          pytest -q \
+            tests/unit/test_cricsheet_download.py \
+            tests/unit/test_cricsheet_parser.py \
+            tests/unit/test_formats.py \
+            tests/unit/test_odi_profile.py
+
+      - name: Download official ODI snapshot
+        run: |
+          python scripts/download_cricsheet.py \
+            --dataset odi \
+            --output-root "$RAW_ROOT" \
+            --snapshot-id "$SNAPSHOT_ID" \
+            --extract
+
+      - name: Build normalized ODI dataset
+        run: |
+          python scripts/build_dataset.py \
+            --extracted-dir "$RAW_ROOT/odi/$SNAPSHOT_ID/extracted" \
+            --output-dir "$PROCESSED_DIR" \
+            --match-types ODI
+
+      - name: Build label-blind ODI metadata profile
+        run: |
+          python scripts/profile_odi_dataset.py \
+            --data-dir "$PROCESSED_DIR" \
+            --output "$REPORT_PATH"
+
+      - name: Write run summary
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          snapshot_id = os.environ["SNAPSHOT_ID"]
+          raw_root = Path(os.environ["RAW_ROOT"])
+          processed = Path(os.environ["PROCESSED_DIR"])
+          report = json.loads(Path(os.environ["REPORT_PATH"]).read_text(encoding="utf-8"))
+          source = json.loads((raw_root / "odi" / snapshot_id / "source_manifest.json").read_text(encoding="utf-8"))
+          dataset = json.loads((processed / "dataset_manifest.json").read_text(encoding="utf-8"))
+
+          lines = [
+              "# ODI historical data profile",
+              "",
+              f"- Source SHA-256: `{source['sha256']}`",
+              f"- Matches: {report['matches']}",
+              f"- Date range: {report['date_start']} to {report['date_end']}",
+              f"- Standard 50-over matches: {report['standard_50_over_matches']}",
+              f"- Reduced-overs matches: {report['reduced_overs_matches']}",
+              f"- Missing scheduled overs: {report['missing_scheduled_overs']}",
+              f"- Normalized innings: {dataset['innings_count']}",
+              f"- Normalized deliveries: {dataset['delivery_count']}",
+              "",
+              "## Proposed label-blind chronological split",
+          ]
+          for name, values in report["proposed_splits"].items():
+              lines.append(
+                  f"- {name}: {values['matches']} matches, {values['date_start']} to {values['date_end']}"
+              )
+          lines.extend([
+              "",
+              "No innings-total labels were used to choose these split boundaries.",
+              "The final ODI holdout remains closed for model evaluation.",
+          ])
+          Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text("\n".join(lines), encoding="utf-8")
+          PY
+
+      - name: Preserve ODI metadata evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: odi-data-profile-${{ github.run_id }}
+          retention-days: 90
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            reports/odi_data_profile.json
+            data/raw/cricsheet/odi/${{ env.SNAPSHOT_ID }}/source_manifest.json
+            data/processed/odi-${{ github.run_id }}/dataset_manifest.json

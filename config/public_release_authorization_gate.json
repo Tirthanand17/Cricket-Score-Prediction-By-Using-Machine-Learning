@@ -1,0 +1,26 @@
+{
+  "protocol": "public-release-authorization-gate-v1",
+  "repository": "Tirthanand17/Cricket-Score-Prediction-By-Using-Machine-Learning",
+  "release_id": 388331179,
+  "tag_name": "production-artifacts-2026-09-14-v1",
+  "required_confirmation": "PUBLISH-PRODUCTION-MODELS-PUBLICLY",
+  "human_publication_authorized": false,
+  "authorization_source": null,
+  "authorization_timestamp_utc": null,
+  "source_lock_must_remain_draft_only": true,
+  "automatic_publication_allowed": false,
+  "manual_publication_only": true,
+  "asset_count": 10,
+  "preconditions": {
+    "release_must_be_draft": true,
+    "published_at_must_be_null": true,
+    "target_commitish": "main",
+    "main_ci_must_be_green": true,
+    "remote_assets_must_match_durable_draft_record": true,
+    "model_retraining_allowed": false,
+    "model_reselection_allowed": false,
+    "model_parameter_changes_allowed": false,
+    "calibration_recomputation_allowed": false,
+    "research_holdout_reopening_allowed": false
+  }
+}

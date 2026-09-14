@@ -1,12 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from cricket_predictor.modeling.test_calibration import (
-    fit_test_checkpoint_conformal,
-    split_test_calibration_partition,
-    test_checkpoint_interval_metrics as checkpoint_interval_metrics,
-    test_macro_interval_metrics as macro_interval_metrics,
-)
+from cricket_predictor.modeling import test_calibration as calibration_helpers
 from cricket_predictor.modeling.test_evaluate import TEST_CHECKPOINTS
 
 
@@ -28,10 +23,10 @@ def test_calibration_split_is_same_date_grouped_and_target_blind() -> None:
             )
     frame = pd.DataFrame(rows)
 
-    original = split_test_calibration_partition(frame, fit_fraction=0.60)
+    original = calibration_helpers.split_test_calibration_partition(frame, fit_fraction=0.60)
     changed = frame.copy()
     changed["final_score"] = np.arange(len(changed), dtype=float) * 1000.0
-    repeated = split_test_calibration_partition(changed, fit_fraction=0.60)
+    repeated = calibration_helpers.split_test_calibration_partition(changed, fit_fraction=0.60)
 
     assert original.boundary_date == "2024-01-02"
     assert original.fit_matches == 4
@@ -62,7 +57,7 @@ def _checkpoint_frame(matches_per_checkpoint: int = 30) -> tuple[pd.DataFrame, n
 
 def test_checkpoint_conformal_produces_nested_intervals_and_macro_metrics() -> None:
     frame, predictions = _checkpoint_frame()
-    calibration = fit_test_checkpoint_conformal(
+    calibration = calibration_helpers.fit_test_checkpoint_conformal(
         frame=frame,
         predictions=predictions,
         minimum_examples=20,
@@ -73,12 +68,12 @@ def test_checkpoint_conformal_produces_nested_intervals_and_macro_metrics() -> N
         assert corrections[50] <= corrections[80] <= corrections[90]
         assert calibration.fit_examples[label] == 30
 
-    metrics = checkpoint_interval_metrics(
+    metrics = calibration_helpers.test_checkpoint_interval_metrics(
         frame=frame,
         predictions=predictions,
         calibration=calibration,
     )
-    macro = macro_interval_metrics(metrics)
+    macro = calibration_helpers.test_macro_interval_metrics(metrics)
 
     for label in TEST_CHECKPOINTS:
         assert metrics[label]["50"]["coverage"] <= metrics[label]["80"]["coverage"]
@@ -92,7 +87,7 @@ def test_checkpoint_conformal_produces_nested_intervals_and_macro_metrics() -> N
 def test_checkpoint_conformal_requires_preregistered_minimum_sample() -> None:
     frame, predictions = _checkpoint_frame(matches_per_checkpoint=19)
     try:
-        fit_test_checkpoint_conformal(
+        calibration_helpers.fit_test_checkpoint_conformal(
             frame=frame,
             predictions=predictions,
             minimum_examples=20,

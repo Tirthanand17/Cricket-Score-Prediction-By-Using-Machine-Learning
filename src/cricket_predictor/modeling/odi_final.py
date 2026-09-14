@@ -125,12 +125,24 @@ def intervals_are_nested(frame: pd.DataFrame) -> bool:
         return False
     point = frame["point_prediction"].to_numpy(dtype=float)
     return bool(
-        np.all(frame["lower_90"].to_numpy(dtype=float) <= frame["lower_80"].to_numpy(dtype=float))
-        and np.all(frame["lower_80"].to_numpy(dtype=float) <= frame["lower_50"].to_numpy(dtype=float))
+        np.all(
+            frame["lower_90"].to_numpy(dtype=float)
+            <= frame["lower_80"].to_numpy(dtype=float)
+        )
+        and np.all(
+            frame["lower_80"].to_numpy(dtype=float)
+            <= frame["lower_50"].to_numpy(dtype=float)
+        )
         and np.all(frame["lower_50"].to_numpy(dtype=float) <= point)
         and np.all(point <= frame["upper_50"].to_numpy(dtype=float))
-        and np.all(frame["upper_50"].to_numpy(dtype=float) <= frame["upper_80"].to_numpy(dtype=float))
-        and np.all(frame["upper_80"].to_numpy(dtype=float) <= frame["upper_90"].to_numpy(dtype=float))
+        and np.all(
+            frame["upper_50"].to_numpy(dtype=float)
+            <= frame["upper_80"].to_numpy(dtype=float)
+        )
+        and np.all(
+            frame["upper_80"].to_numpy(dtype=float)
+            <= frame["upper_90"].to_numpy(dtype=float)
+        )
     )
 
 

@@ -1,39 +1,150 @@
-# Cricket Score Prediction
+# Cricket Score Prediction using Machine Learning
 
-Production-oriented cricket innings score forecasting project.
+A complete cricket innings-total forecasting platform for **T20, ODI and Test cricket**, built as an academic machine-learning project with reproducible research, leakage-safe evaluation, a FastAPI backend and a Next.js frontend.
 
-## Current status
+> **Purpose:** cricket analytics, machine-learning research and education. This repository is not a betting or gambling system.
 
-The original Jupyter notebook and presentation are preserved as the legacy prototype. The rebuild starts with **T20 innings-total forecasting**, then extends the shared data platform to ODI and finally to Test cricket with format-specific models.
+## Project status
 
-The system is designed for cricket analytics and model evaluation. Performance claims must be based on leakage-safe future holdouts and clearly defined metrics.
+The original notebook and presentation are preserved as the early prototype. The repository now contains the completed three-format system:
 
-## Architecture
+- T20, ODI and Test data/research pipelines
+- format-specific frozen model evidence
+- chronological, leakage-safe evaluation
+- prediction intervals / uncertainty where calibrated
+- FastAPI serving endpoints
+- one unified prediction endpoint
+- runtime-readiness reporting
+- Next.js runtime and prediction pages
+- automated Python and frontend CI
+- checksum-verifiable production artifacts
+- a public educational model-artifact release
+- a development-only next-generation ODI benchmark
 
-See [`docs/RESEARCH_AND_ARCHITECTURE.md`](docs/RESEARCH_AND_ARCHITECTURE.md) for the research findings, data strategy, model architecture, backend/frontend design, validation rules, and phased roadmap.
+No user-facing prediction feature is intentionally hidden for the college project. The research evidence files marked as frozen/spent preserve scientific validity; they do **not** disable the application.
 
-## Target outputs for T20
+## Validated historical results
 
-- continuous final-score prediction
-- median / expected score
-- 50%, 80%, and 90% prediction intervals
-- checkpoint forecasts by over / legal ball
-- optional score-band probabilities
-- model version and explanation metadata
+| Format | Historical evaluation | Main result | Notes |
+| --- | ---: | ---: | --- |
+| T20 | 1,142-match final holdout | MAE **16.74 runs** | RMSE 24.03, R² 0.742, 88.28% empirical coverage for the nominal 90% interval |
+| ODI | 317 locked final matches, 279 eligible | MAE **30.78 runs** | RMSE 42.27, R² 0.584; frozen ODI v1 remains the production reference |
+| Test | 91-match final holdout | MAE **69.65 runs** | RMSE 89.74, R² 0.594; predictions are made only at the validated checkpoints |
 
-## Repository migration plan
+These are error/coverage measurements, not a generic “accuracy percentage”. Tolerance rates are always reported together with their run tolerance and innings checkpoint.
 
-The existing notebook remains a reference baseline. Production code will live in `src/cricket_predictor`, the API in `backend`, and the web application in `frontend`. Raw datasets and model binaries will not be committed directly; reproducible download/build scripts and snapshot manifests will be versioned instead.
+## System architecture
 
-## Build order
+```mermaid
+flowchart LR
+    A[Cricsheet historical data] --> B[Normalization + validation]
+    B --> C[Leakage-safe chronological features]
+    C --> D1[T20 model + player context]
+    C --> D2[ODI model + context]
+    C --> D3[Test model + context]
+    D1 --> E[FastAPI prediction service]
+    D2 --> E
+    D3 --> E
+    E --> F[Unified /v1/predict/innings-total]
+    E --> G[/v1/runtime/readiness]
+    F --> H[Next.js prediction UI]
+    G --> H
+    D1 --> I[Reproducibility / artifact evidence]
+    D2 --> I
+    D3 --> I
+```
 
-1. Repository/data contracts and CI
-2. Cricsheet T20 ingestion and normalization
-3. Leakage-safe chronological baseline
-4. Advanced team/player/venue/state features
-5. Quantile/ensemble modeling
-6. FastAPI backend
-7. React/Next.js frontend
-8. Model monitoring and reproducibility
-9. ODI extension
-10. Test extension
+More detail: [`docs/RESEARCH_AND_ARCHITECTURE.md`](docs/RESEARCH_AND_ARCHITECTURE.md).
+
+## API
+
+Primary routes:
+
+- `GET /health`
+- `GET /v1/runtime/readiness`
+- `GET /v1/models/current`
+- `GET /v1/models/odi/current`
+- `GET /v1/models/test/current`
+- `POST /v1/predict/innings-total` — unified T20/ODI/Test route
+- `POST /v1/predict/t20/innings-total`
+- `POST /v1/predict/odi/innings-total`
+- `POST /v1/predict/test/innings-total`
+
+The Test model accepts only its validated legal-ball checkpoints: 120, 240, 360, 480 and 600 legal balls.
+
+## Run locally
+
+### 1. Python backend
+
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# Linux/macOS: source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e ".[api,dev]"
+```
+
+Copy `.env.example` to `.env` and point the model/context variables to the extracted artifacts. `T20_MODEL_PATH` accepts either the legacy single-file joblib bundle or the verified portable directory containing `manifest.json`.
+
+Start the API:
+
+```bash
+uvicorn backend.app.main:app --reload --port 8000
+```
+
+Check `http://127.0.0.1:8000/v1/runtime/readiness` before making predictions.
+
+### 2. Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+The frontend uses `NEXT_PUBLIC_API_URL` when supplied and otherwise targets `http://localhost:8000`.
+
+Useful pages:
+
+- `/` — validated historical T20 research dashboard
+- `/runtime` — three-format model readiness
+- `/predict` — unified prediction interface
+
+## Production model artifacts
+
+The verified educational release is:
+
+[`production-artifacts-2026-09-14-v1`](https://github.com/Tirthanand17/Cricket-Score-Prediction-By-Using-Machine-Learning/releases/tag/production-artifacts-2026-09-14-v1)
+
+T20 is transported as three release parts because the exact source Actions artifact is about 4.69 GB. ODI and Test fit in one part each. Use [`docs/DURABLE_PRODUCTION_ARTIFACTS.md`](docs/DURABLE_PRODUCTION_ARTIFACTS.md) and `scripts/durable_artifact_parts.py` to verify and reconstruct the exact original ZIP bytes.
+
+## Research integrity
+
+Historical final holdouts are preserved as audit evidence and are not reused for tuning. That is a strength of the project: it prevents a model from being repeatedly adjusted against its final exam data. New experiments remain possible using development data or genuinely later unseen matches.
+
+The next-generation ODI walk-forward benchmark is therefore correctly recorded as **development-only**. It found an Extra Trees + XGBoost blend with improved development MAE, but it does not overwrite the validated production ODI model without future unseen evidence.
+
+## College presentation
+
+Use [`docs/COLLEGE_PRESENTATION_GUIDE.md`](docs/COLLEGE_PRESENTATION_GUIDE.md) for a short demo sequence, architecture explanation, key viva answers and the correct interpretation of the metrics.
+
+Use [`docs/PROJECT_COMPLETION_REPORT.md`](docs/PROJECT_COMPLETION_REPORT.md) for the final implementation checklist and evidence map.
+
+## Verification
+
+Python quality checks:
+
+```bash
+ruff check .
+pytest -q
+```
+
+Frontend quality checks:
+
+```bash
+cd frontend
+npm run typecheck
+npm run build
+```
+
+The repository CI runs these checks before integration changes are accepted.

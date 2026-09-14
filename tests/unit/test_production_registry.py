@@ -5,8 +5,8 @@ import pytest
 
 from cricket_predictor.domain.formats import CricketFormat
 from cricket_predictor.service.production_registry import (
-    ProductionRegistryError,
     load_production_registry,
+    ProductionRegistryError,
 )
 
 

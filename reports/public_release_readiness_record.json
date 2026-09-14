@@ -1,0 +1,66 @@
+{
+  "protocol": "public-release-readiness-record-v1",
+  "status": "technically_ready_governance_authorization_required",
+  "repository": "Tirthanand17/Cricket-Score-Prediction-By-Using-Machine-Learning",
+  "evaluated_main_commit": "dbd0d93f14e45e73eb42016ee0be2c81cd6a225d",
+  "main_ci": {
+    "workflow_run_id": 34836941539,
+    "workflow": "test",
+    "conclusion": "success",
+    "frontend_build": "passed",
+    "ruff": "passed",
+    "full_pytest": "passed"
+  },
+  "draft_release": {
+    "release_id": 388331179,
+    "tag_name": "production-artifacts-2026-09-14-v1",
+    "name": "Frozen production model artifacts · 2026-09-14 v1",
+    "target_commitish": "main",
+    "draft": true,
+    "prerelease": false,
+    "published_at": null,
+    "asset_count": 10,
+    "technical_integrity": "passed"
+  },
+  "artifact_integrity": {
+    "T20": {
+      "source_size_bytes": 4685654156,
+      "source_sha256": "f8a7d4fd13d144177ee81fd6160221b398eecf3f5d333bf5a9535a77cc86e1bb",
+      "transport_part_count": 3,
+      "reassembly_verified": true
+    },
+    "ODI": {
+      "source_size_bytes": 723407686,
+      "source_sha256": "19dab49407b149a3342d8b0e4376dd45f15ec32715521786b54d69599a1bf667",
+      "transport_part_count": 1,
+      "reassembly_verified": true
+    },
+    "TEST": {
+      "source_size_bytes": 39746036,
+      "source_sha256": "218fae71ea83d9ca0300fc659854b0e097da17515608ae0a917540afbc37f201",
+      "transport_part_count": 1,
+      "reassembly_verified": true
+    },
+    "release_index_sha256": "bbf7907f9ea370795aaf0e92ebc14d91b6088cd1a635e055c383cf38c7085e86",
+    "remote_assets_verified_against_record": true
+  },
+  "governance": {
+    "source_lock_path": "config/durable_artifact_source_lock.json",
+    "source_lock_mode": "draft_only",
+    "automatic_publication_allowed": false,
+    "release_may_be_published_automatically": false,
+    "model_retrained": false,
+    "model_reselected": false,
+    "model_files_modified": false,
+    "model_parameters_changed": false,
+    "calibration_recomputed": false,
+    "research_holdouts_reopened": false,
+    "public_release_published": false
+  },
+  "decision": {
+    "technical_publication_readiness": "passed",
+    "governance_publication_authorization": "not_granted_by_current_source_lock",
+    "safe_next_action": "obtain separate explicit human authorization for public publication; do not silently mutate the draft-only source lock",
+    "publication_performed_by_this_readiness_gate": false
+  }
+}

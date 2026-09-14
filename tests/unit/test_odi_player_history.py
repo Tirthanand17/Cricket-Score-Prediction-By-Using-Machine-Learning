@@ -91,3 +91,76 @@ def test_odi_player_priors_cold_start_unseen_non_striker_from_prior_global() -> 
     assert priors.loc["m3", "non_striker_prior_matches"] == 0.0
     assert priors.loc["m3", "non_striker_prior_nonwide_deliveries"] == 0.0
     assert priors.loc["m3", "non_striker_prior_runs_per_nonwide_delivery"] == 2.0
+
+
+def test_odi_non_striker_uses_earlier_history_without_batting_on_current_date() -> None:
+    matches = pd.DataFrame(
+        [
+            {"match_id": "x1", "date": "2020-01-01", "format": "ODI"},
+            {"match_id": "x2", "date": "2020-01-03", "format": "ODI"},
+        ]
+    )
+    innings = pd.DataFrame(
+        [
+            {
+                "match_id": match_id,
+                "innings_no": 1,
+                "super_over": False,
+                "forfeited": False,
+            }
+            for match_id in ("x1", "x2")
+        ]
+    )
+    deliveries = pd.DataFrame(
+        [
+            {
+                "match_id": "x1",
+                "innings_no": 1,
+                "delivery_index": 1,
+                "batter": "Partner",
+                "batter_id": "bat-2",
+                "non_striker": "Old Partner",
+                "non_striker_id": "bat-9",
+                "bowler": "Bowler One",
+                "bowler_id": "bowl-1",
+                "runs_batter": 6,
+                "runs_total": 6,
+                "wides": 0,
+                "byes": 0,
+                "legbyes": 0,
+                "penalty": 0,
+                "is_legal": True,
+            },
+            {
+                "match_id": "x2",
+                "innings_no": 1,
+                "delivery_index": 1,
+                "batter": "Other Batter",
+                "batter_id": "bat-3",
+                "non_striker": "Partner",
+                "non_striker_id": "bat-2",
+                "bowler": "Bowler Two",
+                "bowler_id": "bowl-2",
+                "runs_batter": 1,
+                "runs_total": 1,
+                "wides": 0,
+                "byes": 0,
+                "legbyes": 0,
+                "penalty": 0,
+                "is_legal": True,
+            },
+        ]
+    )
+
+    priors = build_odi_delivery_player_priors(
+        matches=matches,
+        innings=innings,
+        deliveries=deliveries,
+        batting_prior_strength=0.0,
+        bowling_prior_strength=0.0,
+        cold_start_rate=0.75,
+    ).set_index("match_id")
+
+    assert priors.loc["x2", "non_striker_prior_matches"] == 1.0
+    assert priors.loc["x2", "non_striker_prior_nonwide_deliveries"] == 1.0
+    assert priors.loc["x2", "non_striker_prior_runs_per_nonwide_delivery"] == 6.0

@@ -1,0 +1,119 @@
+{
+  "protocol": "test-final-evaluation-preregistration-v1",
+  "created_after_successful_calibration_gate": true,
+  "created_before_final_holdout_open": true,
+  "created_before_final_score_label_inspection": true,
+  "created_before_final_predictions": true,
+  "source": {
+    "dataset": "test",
+    "archive": "tests_json.zip",
+    "archive_sha256": "6be466e44c109f5e6cb73577ae078f81bdbec786240081512f0e6e33cd1004f2"
+  },
+  "locks": {
+    "split_protocol": "test-chronological-split-v1",
+    "target_design_protocol": "test-target-design-v1",
+    "point_model_protocol": "test-point-model-lock-v1",
+    "calibration_policy_protocol": "test-calibration-policy-v1"
+  },
+  "calibration_gate_evidence": {
+    "workflow_run_id": 34817534913,
+    "workflow_head_sha": "f83d49b08f40e46ebeb8f38ef27fdf736f04508f",
+    "artifact_id": 10337351842,
+    "artifact_name": "test-calibration-gate-34817534913",
+    "artifact_digest": "sha256:f397f10c676d485d3e66ef1205a1aee4530105697cff8a6e4d55d32e347f164b",
+    "ready_for_final_preregistration": true,
+    "calibration_check_macro_checkpoint_mae": 54.75767012208623,
+    "calibration_check_macro_checkpoint_rmse": 70.03654916767836,
+    "calibration_check_overall_mae": 60.33384822480716,
+    "calibration_check_interval_90_macro_coverage": 0.9429189780913919,
+    "calibration_check_interval_90_macro_mean_width": 259.23358520324547,
+    "final_holdout_opened": false,
+    "final_holdout_score_labels_inspected": false,
+    "final_holdout_predictions_generated": false
+  },
+  "final_holdout": {
+    "source_matches": 91,
+    "date_start": "2024-08-21",
+    "date_end": "2026-08-27",
+    "authorized_one_shot_open": true,
+    "open_only_after_preopen_artifact_is_built_and_verified": true
+  },
+  "point_model": {
+    "family": "extra_trees",
+    "fit_target": "remaining_runs",
+    "prediction_reconstruction": "current_runs + max(0, predicted_remaining_runs)",
+    "fit_partitions": ["train", "tuning"],
+    "training_weight_policy": "equal_total_weight_per_match",
+    "hyperparameters": {
+      "n_estimators": 600,
+      "min_samples_leaf": 2,
+      "max_features": 0.9,
+      "random_state": 42,
+      "n_jobs": -1
+    },
+    "may_change_after_final_open": false
+  },
+  "interval_model": {
+    "method": "checkpoint-specific symmetric finite-sample split conformal",
+    "levels": [50, 80, 90],
+    "fit_partition": "all calibration rows",
+    "point_model_for_residuals": "same frozen Extra Trees model trained on train+tuning",
+    "lower_bound_policy": "max(current_runs, point_prediction - correction)",
+    "upper_bound_policy": "point_prediction + correction",
+    "finite_sample_quantile": "ceil((n + 1) * coverage) / n with higher quantile",
+    "minimum_examples_per_checkpoint": 20,
+    "reason_for_using_full_calibration_after_readiness": "The chronological calibration check already passed the preregistered readiness gate. For the one-shot final evaluation, all calibration rows may now be used only to estimate the already-fixed conformal corrections. The point model remains unchanged and calibration is not used for model selection or retuning.",
+    "may_change_after_final_open": false
+  },
+  "feature_contract": {
+    "protocol": "test-pre-final-checkpoint-features-v1",
+    "numeric_feature_count": 20,
+    "checkpoint_labels": [
+      "after_20_overs",
+      "after_40_overs",
+      "after_60_overs",
+      "after_80_overs",
+      "after_100_overs"
+    ],
+    "strictly_prior_date_history_only": true,
+    "same_start_date_history_allowed": false,
+    "future_history_allowed": false,
+    "walk_forward_final_history_policy": "Earlier final-period matches may contribute to later final-period historical priors only when their start date is strictly earlier. Same-date and future final matches remain excluded.",
+    "terminal_reason_is_predictor": false,
+    "declaration_flag_is_predictor": false,
+    "may_change_after_final_open": false
+  },
+  "final_evaluation_metrics": {
+    "primary": "macro_checkpoint_mae",
+    "secondary": "macro_checkpoint_rmse",
+    "point_metrics": [
+      "mae",
+      "rmse",
+      "r2",
+      "median_absolute_error",
+      "within_20_runs",
+      "within_30_runs",
+      "within_40_runs",
+      "within_50_runs",
+      "within_75_runs",
+      "p90_absolute_error",
+      "p95_absolute_error"
+    ],
+    "interval_metrics": ["coverage", "mean_width", "median_width"],
+    "interval_levels": [50, 80, 90],
+    "checkpoint_metrics_required": true,
+    "terminal_reason_diagnostics_required": true,
+    "generic_accuracy_claim_allowed": false
+  },
+  "decision_policy": {
+    "final_holdout_is_reporting_only": true,
+    "no_post_final_model_selection": true,
+    "no_post_final_hyperparameter_tuning": true,
+    "no_post_final_feature_changes": true,
+    "no_post_final_target_changes": true,
+    "no_post_final_checkpoint_changes": true,
+    "no_post_final_interval_method_changes": true,
+    "poor_final_results_must_be_reported_not_repaired_on_this_holdout": true,
+    "future_model_revision_requires_new_version_and_new_unseen_evaluation_data": true
+  }
+}

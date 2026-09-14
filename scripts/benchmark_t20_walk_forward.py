@@ -348,7 +348,8 @@ def main() -> None:
         "development_winner": winner,
         "winner_is_not_production_model": True,
         "next_required_gate": (
-            "freeze challenger design, then preregister and open a separate future-only final holdout"
+            "freeze challenger design, then preregister and open a separate "
+            "future-only final holdout"
         ),
         "generic_accuracy_claim_allowed": False,
     }

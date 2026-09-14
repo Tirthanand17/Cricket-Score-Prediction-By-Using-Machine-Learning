@@ -1,17 +1,17 @@
-name: t20-final-holdout-once
+name: t20-final-holdout-once-v2
 
 on:
   push:
     branches: [benchmark/t20-final-holdout-once]
     paths:
-      - "config/OPEN_T20_FINAL_HOLDOUT.txt"
+      - "config/OPEN_T20_FINAL_HOLDOUT_V2.txt"
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: t20-final-holdout-one-shot
+  group: t20-final-holdout-one-shot-v2
   cancel-in-progress: false
 
 jobs:
@@ -84,7 +84,7 @@ jobs:
           import os
           from pathlib import Path
 
-          marker = Path("config/OPEN_T20_FINAL_HOLDOUT.txt").read_text(encoding="utf-8").strip()
+          marker = Path("config/OPEN_T20_FINAL_HOLDOUT_V2.txt").read_text(encoding="utf-8").strip()
           if marker != "OPEN-1142-FINAL":
               raise SystemExit("final-holdout marker token is invalid")
           lock = json.loads(Path(os.environ["EVALUATION_LOCK"]).read_text(encoding="utf-8"))
@@ -107,6 +107,13 @@ jobs:
           missing = [name for name in required if name not in frozen]
           if missing:
               raise SystemExit(f"final artifact lock is incomplete: {missing}")
+          attempts = lock.get("pre_exposure_attempts", [])
+          if not any(
+              int(item.get("workflow_run_id", -1)) == 34805854513
+              and item.get("final_holdout_predictions_generated") is False
+              for item in attempts
+          ):
+              raise SystemExit("pre-exposure failed attempt is not recorded in lock")
           with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as handle:
               handle.write(f"FROZEN_RUN_ID={int(frozen['source_workflow_run_id'])}\n")
               handle.write(f"FROZEN_ARTIFACT_ID={int(frozen['artifact_id'])}\n")
@@ -120,6 +127,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          mkdir -p "$(dirname "$ARTIFACT_METADATA_OUTPUT")"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$FROZEN_ARTIFACT_ID" > "$ARTIFACT_METADATA_OUTPUT"
           python - <<'PY'
           import json
@@ -268,7 +276,7 @@ jobs:
             reports/t20_final_holdout_predictions.parquet
             reports/t20_final_holdout_report.json
             reports/t20_final_frozen_artifact_metadata.json
-            config/OPEN_T20_FINAL_HOLDOUT.txt
+            config/OPEN_T20_FINAL_HOLDOUT_V2.txt
             config/t20_final_holdout_evaluation_lock.json
             config/t20_player_live_candidate_lock.json
             config/t20_walk_forward_context_lock.json

@@ -3,10 +3,10 @@ name: test
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feature/production-format-integration]
   pull_request:
     branches: [main]
-    types: [opened, ready_for_review]
+    types: [opened, ready_for_review, synchronize]
 
 concurrency:
   group: test-${{ github.workflow }}-${{ github.ref }}

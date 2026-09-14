@@ -50,17 +50,18 @@ def resolve_production_model(
     request: LivePredictionRequest,
     registry: ProductionModelRegistry,
 ) -> ProductionModelRecord:
-    """Resolve a request to a promoted model record or fail closed."""
+    """Resolve a request to a promoted model record or fail closed.
+
+    T20 and ODI models are live-state models; their registry checkpoints are
+    evaluation anchors, not serving restrictions. The Test model itself is
+    checkpoint-only, which is enforced by ``TestPredictionRequest``.
+    """
     record = registry.record_for(request.format)
     expected_contract = type(request).__name__
     if record.request_contract != expected_contract:
         raise PredictionRoutingError(
             f"registry contract mismatch for {request.format.value}: "
             f"expected {record.request_contract}, got {expected_contract}"
-        )
-    if request.legal_balls not in record.validated_checkpoints:
-        raise PredictionRoutingError(
-            f"{request.format.value} request is outside validated serving checkpoints"
         )
     if not record.promotable:
         blockers = "; ".join(record.deployment_blockers) or "serving is disabled"

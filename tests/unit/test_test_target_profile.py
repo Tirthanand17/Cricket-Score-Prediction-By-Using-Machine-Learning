@@ -81,6 +81,7 @@ def _innings(include_final: bool = False) -> pd.DataFrame:
 
 def test_profile_uses_only_prefinal_first_innings() -> None:
     result = build_target_profile(_matches(), _innings(), _lock())
+    assert result["protocol"] == "test-prefinal-target-profile-v2"
     assert result["prefinal_matches"] == 4
     assert result["final_holdout_opened"] is False
     assert result["final_holdout_score_labels_inspected"] is False
@@ -88,7 +89,12 @@ def test_profile_uses_only_prefinal_first_innings() -> None:
     assert result["overall"]["termination_counts"]["declared"] == 2
     assert result["overall"]["termination_counts"]["all_out"] == 1
     assert result["overall"]["termination_counts"]["other"] == 1
-    assert result["overall"]["checkpoint_availability"]["100"]["eligible_matches"] == 2
+
+    candidate = result["model_candidate_population"]
+    assert candidate["overall"]["matches"] == 3
+    checkpoint = candidate["overall"]["checkpoint_availability"]["100"]
+    assert checkpoint["reached_checkpoint_matches"] == 2
+    assert checkpoint["active_after_checkpoint_matches"] == 1
 
 
 def test_profile_rejects_final_holdout_innings() -> None:

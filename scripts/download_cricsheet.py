@@ -26,7 +26,11 @@ def _snapshot_lock(lock_file: Path, dataset: str) -> tuple[str, str | None]:
 
 def main() -> None:
     parser = ArgumentParser()
-    parser.add_argument("--dataset", choices=["t20i"], default="t20i")
+    parser.add_argument(
+        "--dataset",
+        choices=sorted(cricsheet.CRICSHEET_ARCHIVES),
+        default="t20i",
+    )
     parser.add_argument("--output-root", type=Path, default=Path("data/raw/cricsheet"))
     parser.add_argument("--snapshot-id", default=None)
     lock_group = parser.add_mutually_exclusive_group()

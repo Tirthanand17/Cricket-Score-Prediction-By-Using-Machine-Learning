@@ -1,9 +1,9 @@
 """Portable, checksum-verifiable persistence for frozen T20 model bundles.
 
 The legacy single-file joblib bundle can become several gigabytes because it pickles
-multiple XGBoost sklearn wrappers together. This module stores the point model and
-quantile boosters separately and keeps a small JSON manifest that can be verified
-without deserializing the whole model package into memory.
+multiple models together. Portable format v2 stores every Extra Trees estimator as
+an independent shard and each XGBoost quantile model separately. This lets final
+evaluation and serving keep only one tree/model component in memory at a time.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from typing import Any
 import joblib
 import numpy as np
 import pandas as pd
+from sklearn.ensemble import ExtraTreesRegressor
 from xgboost import XGBRegressor
 
 from cricket_predictor.modeling.calibration import (
@@ -26,7 +27,8 @@ from cricket_predictor.modeling.calibration import (
 from cricket_predictor.modeling.ensemble import ensemble_prediction
 from cricket_predictor.modeling.t20 import T20ModelBundle
 
-PORTABLE_FORMAT_VERSION = 1
+PORTABLE_FORMAT_VERSION = 2
+SUPPORTED_PORTABLE_FORMAT_VERSIONS = {1, 2}
 MANIFEST_NAME = "manifest.json"
 
 
@@ -59,28 +61,73 @@ def _calibration_from_manifest(manifest: dict[str, Any]) -> IntervalCalibration 
     )
 
 
+def _safe_component_path(root: Path, record: dict[str, Any]) -> Path:
+    relative = Path(record["path"])
+    if relative.is_absolute() or ".." in relative.parts:
+        raise ValueError("portable package contains unsafe model path")
+    return root / relative
+
+
+def _point_component_records(point_record: dict[str, Any]) -> list[dict[str, Any]]:
+    serializer = point_record.get("serializer")
+    if serializer == "joblib":
+        return [point_record]
+    if serializer == "joblib-tree-shards":
+        trees = point_record.get("trees")
+        if not isinstance(trees, list) or not trees:
+            raise ValueError("portable Extra Trees package has no tree shards")
+        if int(point_record.get("n_estimators", -1)) != len(trees):
+            raise ValueError("portable Extra Trees shard count drifted")
+        if point_record.get("aggregation") != "mean":
+            raise ValueError("portable Extra Trees aggregation contract drifted")
+        return trees
+    raise ValueError("unsupported portable point-model serializer")
+
+
 def save_t20_portable_bundle(bundle: T20ModelBundle, root: Path) -> Path:
     """Save a frozen T20 bundle as independently verifiable model components.
 
-    Date-scoped team/player context is intentionally not embedded. The frozen
-    production candidate uses one Extra Trees point model plus XGBoost quantile
-    models. Unsupported model types fail closed rather than silently changing the
-    persistence contract.
+    Team/player context is intentionally external. The frozen point model is sharded
+    tree-by-tree, so inference can reproduce the forest mean without deserializing
+    the entire multi-gigabyte Extra Trees object at once.
     """
     if bundle.context_store is not None or bundle.player_context_store is not None:
         raise ValueError("portable T20 package requires external date-scoped context")
     if set(bundle.point_models) != {"extra_trees"}:
         raise ValueError("portable T20 package currently supports only extra_trees point model")
 
+    point_model = bundle.point_models["extra_trees"]
+    if not isinstance(point_model, ExtraTreesRegressor):
+        raise TypeError("portable extra_trees point model is not ExtraTreesRegressor")
+    if not hasattr(point_model, "estimators_") or not point_model.estimators_:
+        raise ValueError("portable Extra Trees point model is not fitted")
+
     root.mkdir(parents=True, exist_ok=True)
-    point_dir = root / "point"
+    point_dir = root / "point" / "extra_trees"
     quantile_dir = root / "quantiles"
     point_dir.mkdir(parents=True, exist_ok=True)
     quantile_dir.mkdir(parents=True, exist_ok=True)
 
-    point_path = point_dir / "extra_trees.joblib"
-    joblib.dump(bundle.point_models["extra_trees"], point_path, compress=3)
-    point_record = _relative_file_record(root, point_path)
+    tree_records: list[dict[str, Any]] = []
+    for index, estimator in enumerate(point_model.estimators_):
+        tree_path = point_dir / f"tree-{index:04d}.joblib"
+        joblib.dump(estimator, tree_path, compress=3)
+        tree_records.append(_relative_file_record(root, tree_path))
+
+    feature_names = None
+    if hasattr(point_model, "feature_names_in_"):
+        feature_names = [str(value) for value in point_model.feature_names_in_]
+
+    point_record: dict[str, Any] = {
+        "serializer": "joblib-tree-shards",
+        "aggregation": "mean",
+        "n_estimators": len(tree_records),
+        "n_features_in": int(point_model.n_features_in_),
+        "n_outputs": int(point_model.n_outputs_),
+        "feature_names_in": feature_names,
+        "params": point_model.get_params(deep=False),
+        "trees": tree_records,
+    }
 
     quantile_records: dict[str, dict[str, Any]] = {}
     for alpha, model in sorted(bundle.quantile_models.items()):
@@ -108,12 +155,7 @@ def save_t20_portable_bundle(bundle: T20ModelBundle, root: Path) -> Path:
         "target_name": bundle.target_name,
         "features": list(bundle.features),
         "ensemble_weights": bundle.ensemble_weights,
-        "point_models": {
-            "extra_trees": {
-                "serializer": "joblib",
-                **point_record,
-            }
-        },
+        "point_models": {"extra_trees": point_record},
         "quantile_models": {
             alpha: {
                 "serializer": "xgboost-ubj",
@@ -126,7 +168,7 @@ def save_t20_portable_bundle(bundle: T20ModelBundle, root: Path) -> Path:
         "player_context_store_embedded": False,
     }
     manifest["package_bytes"] = int(
-        point_record["bytes"]
+        sum(record["bytes"] for record in tree_records)
         + sum(record["bytes"] for record in quantile_records.values())
     )
 
@@ -144,18 +186,18 @@ def verify_t20_portable_bundle(root: Path) -> dict[str, Any]:
 
     if manifest.get("format") != "cricket-predictor-t20-portable":
         raise ValueError("unexpected portable T20 package format")
-    if manifest.get("format_version") != PORTABLE_FORMAT_VERSION:
+    format_version = int(manifest.get("format_version", -1))
+    if format_version not in SUPPORTED_PORTABLE_FORMAT_VERSIONS:
         raise ValueError("unsupported portable T20 package version")
     if manifest.get("context_store_embedded") is not False:
         raise ValueError("portable package unexpectedly embeds team/venue context")
     if manifest.get("player_context_store_embedded") is not False:
         raise ValueError("portable package unexpectedly embeds player context")
 
-    records: list[dict[str, Any]] = []
     point_models = manifest.get("point_models", {})
     if set(point_models) != {"extra_trees"}:
         raise ValueError("portable package point-model contract drifted")
-    records.append(point_models["extra_trees"])
+    records = list(_point_component_records(point_models["extra_trees"]))
 
     quantile_models = manifest.get("quantile_models", {})
     expected_quantiles = {"0.05", "0.10", "0.25", "0.50", "0.75", "0.90", "0.95"}
@@ -165,10 +207,8 @@ def verify_t20_portable_bundle(root: Path) -> dict[str, Any]:
 
     computed_bytes = 0
     for record in records:
+        path = _safe_component_path(root, record)
         relative = Path(record["path"])
-        if relative.is_absolute() or ".." in relative.parts:
-            raise ValueError("portable package contains unsafe model path")
-        path = root / relative
         if not path.is_file():
             raise FileNotFoundError(f"portable model component missing: {relative}")
         size = path.stat().st_size
@@ -183,18 +223,41 @@ def verify_t20_portable_bundle(root: Path) -> dict[str, Any]:
     return manifest
 
 
+def _predict_extra_trees_streaming(
+    *,
+    root: Path,
+    point_record: dict[str, Any],
+    x: pd.DataFrame,
+) -> np.ndarray:
+    serializer = point_record.get("serializer")
+    if serializer == "joblib":
+        point_model = joblib.load(_safe_component_path(root, point_record))
+        remaining = np.asarray(point_model.predict(x), dtype=float)
+        del point_model
+        gc.collect()
+        return remaining
+
+    if serializer != "joblib-tree-shards":
+        raise ValueError("unsupported portable point-model serializer")
+
+    tree_records = _point_component_records(point_record)
+    x_tree = np.asarray(x, dtype=np.float32, order="C")
+    prediction_sum = np.zeros(len(x_tree), dtype=np.float64)
+    for record in tree_records:
+        estimator = joblib.load(_safe_component_path(root, record))
+        prediction_sum += np.asarray(estimator.predict(x_tree), dtype=np.float64)
+        del estimator
+        gc.collect()
+    return prediction_sum / float(len(tree_records))
+
+
 def predict_t20_portable_streaming(
     root: Path,
     frame: pd.DataFrame,
     *,
     verify: bool = True,
 ) -> pd.DataFrame:
-    """Predict with bounded model memory by loading portable components sequentially.
-
-    The feature frame itself stays resident, but only one model component is loaded
-    at a time. This avoids the multi-gigabyte peak caused by deserializing the full
-    point-plus-quantile bundle in one Python object.
-    """
+    """Predict while loading only one forest tree or quantile model at a time."""
     if verify:
         manifest = verify_t20_portable_bundle(root)
     else:
@@ -214,11 +277,11 @@ def predict_t20_portable_streaming(
     current_runs = frame["current_runs"].to_numpy(dtype=float)
 
     point_record = manifest["point_models"]["extra_trees"]
-    point_model = joblib.load(root / point_record["path"])
-    remaining = np.asarray(point_model.predict(x), dtype=float)
-    del point_model
-    gc.collect()
-
+    remaining = _predict_extra_trees_streaming(
+        root=root,
+        point_record=point_record,
+        x=x,
+    )
     point_total = current_runs + np.maximum(remaining, 0.0)
     point = ensemble_prediction(
         frame=frame,
@@ -233,7 +296,7 @@ def predict_t20_portable_streaming(
     )
     for _alpha_text, record in ordered_quantiles:
         model = XGBRegressor()
-        model.load_model(root / record["path"])
+        model.load_model(_safe_component_path(root, record))
         remaining_quantile = np.asarray(model.predict(x), dtype=float)
         quantile_columns.append(current_runs + np.maximum(remaining_quantile, 0.0))
         del model
@@ -255,26 +318,56 @@ def predict_t20_portable_streaming(
     return apply_interval_calibration(output, _calibration_from_manifest(manifest))
 
 
+def _load_extra_trees_from_portable(
+    *,
+    root: Path,
+    point_record: dict[str, Any],
+) -> ExtraTreesRegressor:
+    serializer = point_record.get("serializer")
+    if serializer == "joblib":
+        model = joblib.load(_safe_component_path(root, point_record))
+        if not isinstance(model, ExtraTreesRegressor):
+            raise TypeError("portable point model is not ExtraTreesRegressor")
+        return model
+
+    if serializer != "joblib-tree-shards":
+        raise ValueError("unsupported portable point-model serializer")
+
+    model = ExtraTreesRegressor(**point_record["params"])
+    model.estimators_ = [
+        joblib.load(_safe_component_path(root, record))
+        for record in _point_component_records(point_record)
+    ]
+    model.n_features_in_ = int(point_record["n_features_in"])
+    model.n_outputs_ = int(point_record["n_outputs"])
+    feature_names = point_record.get("feature_names_in")
+    if feature_names is not None:
+        model.feature_names_in_ = np.asarray(feature_names, dtype=object)
+    return model
+
+
 def load_t20_portable_bundle(root: Path, *, verify: bool = True) -> T20ModelBundle:
     """Load a portable T20 package into one in-memory bundle.
 
-    This is convenient for machines with sufficient memory. Prefer
-    ``predict_t20_portable_streaming`` on memory-constrained runners or services.
+    This is convenient for development/tests. Production and final evaluation should
+    prefer ``predict_t20_portable_streaming`` to keep peak model memory bounded.
     """
     if verify:
         manifest = verify_t20_portable_bundle(root)
     else:
         manifest = json.loads((root / MANIFEST_NAME).read_text(encoding="utf-8"))
 
-    point_record = manifest["point_models"]["extra_trees"]
-    point_model = joblib.load(root / point_record["path"])
+    point_model = _load_extra_trees_from_portable(
+        root=root,
+        point_record=manifest["point_models"]["extra_trees"],
+    )
 
     quantile_models: dict[float, XGBRegressor] = {}
     for alpha_text, record in sorted(
         manifest["quantile_models"].items(), key=lambda item: float(item[0])
     ):
         model = XGBRegressor()
-        model.load_model(root / record["path"])
+        model.load_model(_safe_component_path(root, record))
         quantile_models[float(alpha_text)] = model
 
     return T20ModelBundle(

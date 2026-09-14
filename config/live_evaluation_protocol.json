@@ -1,0 +1,40 @@
+{
+  "protocol": "prospective-live-evaluation-v1",
+  "purpose": "College competition evidence for genuinely unseen live cricket innings-total forecasts",
+  "prediction_timing": "prediction must be captured before the innings terminal score is known",
+  "source_policy": {
+    "live_state_provider": "provider adapter or manually observed official score state",
+    "preferred_live_provider": "sportmonks",
+    "independent_post_match_verification": "cricsheet_when_available_or_recorded_official_scorecard",
+    "provider_identifiers_are_not_assumed_to_equal_cricsheet_ids": true
+  },
+  "immutability": {
+    "captured_prediction_payload_sha256_required": true,
+    "captured_prediction_may_not_be_edited": true,
+    "outcome_may_be_attached_once": true,
+    "server_timestamp_required": true
+  },
+  "metrics": [
+    "mae",
+    "rmse",
+    "median_absolute_error",
+    "within_10_runs",
+    "within_20_runs",
+    "within_30_runs",
+    "interval_50_coverage",
+    "interval_80_coverage",
+    "interval_90_coverage"
+  ],
+  "reporting": {
+    "minimum_resolved_predictions_before_primary_claim": 30,
+    "format_specific_reporting_required": true,
+    "checkpoint_specific_reporting_required": true,
+    "generic_accuracy_percentage_prohibited": true,
+    "historical_final_holdouts_remain_separate": true
+  },
+  "governance": {
+    "live_evaluation_records_must_not_be_used_for_model_tuning_until_a_new_research_generation_is_declared": true,
+    "production_models_are_not_changed_by_this_protocol": true,
+    "existing_spent_holdouts_remain_spent": true
+  }
+}

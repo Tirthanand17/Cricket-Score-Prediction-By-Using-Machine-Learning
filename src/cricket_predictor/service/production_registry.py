@@ -83,11 +83,15 @@ def load_production_registry(path: str | Path) -> ProductionModelRegistry:
         if len(set(checkpoints)) != len(checkpoints):
             raise ProductionRegistryError(f"registry checkpoints contain duplicates for {name}")
         if any(not isinstance(item, int) or item <= 0 for item in checkpoints):
-            raise ProductionRegistryError(f"registry checkpoints must be positive integers for {name}")
+            raise ProductionRegistryError(
+                f"registry checkpoints must be positive integers for {name}"
+            )
         if payload.get("final_holdout_spent") is not True:
             raise ProductionRegistryError(f"final holdout must be recorded as spent for {name}")
         if payload.get("generic_accuracy_claim_allowed") is not False:
-            raise ProductionRegistryError(f"generic accuracy claims must remain disabled for {name}")
+            raise ProductionRegistryError(
+                f"generic accuracy claims must remain disabled for {name}"
+            )
         serving_enabled = payload.get("serving_enabled")
         if not isinstance(serving_enabled, bool):
             raise ProductionRegistryError(f"serving_enabled must be boolean for {name}")
@@ -130,7 +134,9 @@ def load_production_registry(path: str | Path) -> ProductionModelRegistry:
         "future_model_changes_require_new_unseen_evaluation_data",
     }
     if any(governance.get(key) is not True for key in required_governance):
-        raise ProductionRegistryError("one or more mandatory production governance controls are off")
+        raise ProductionRegistryError(
+            "one or more mandatory production governance controls are off"
+        )
 
     return ProductionModelRegistry(
         protocol=raw["protocol"],

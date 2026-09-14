@@ -1,0 +1,82 @@
+{
+  "protocol": "odi-selected-design-v1",
+  "created_before_calibration_target_evaluation": true,
+  "created_before_final_holdout_open": true,
+  "source": {
+    "dataset": "odi",
+    "archive_sha256": "28350ee04a2ee710f959de939eb2240f737e684a2f7f93e00f3c2be26e4f415e",
+    "split_protocol": "odi-chronological-split-v1"
+  },
+  "point_model": {
+    "family": "extra_trees",
+    "target": "remaining first-innings runs; final prediction = current runs + non-negative remaining-runs prediction",
+    "hyperparameters": {
+      "n_estimators": 300,
+      "min_samples_leaf": 5,
+      "max_depth": 24,
+      "max_features": 0.85,
+      "bootstrap": false,
+      "random_state": 43,
+      "n_jobs": 1
+    },
+    "training_stride_balls": 6,
+    "weight_half_life_days": 1095.0
+  },
+  "feature_contract": {
+    "name": "baseline_plus_player_priors",
+    "numeric_feature_count": 31,
+    "baseline_feature_count": 22,
+    "player_feature_count": 9,
+    "player_history_policy": "strictly earlier dates only; same-date and future player history prohibited"
+  },
+  "selection_evidence": {
+    "point_model_workflow_run_id": 34808819052,
+    "player_feature_workflow_run_id": 34810124552,
+    "player_feature_artifact_id": 10334995727,
+    "player_feature_artifact_digest": "sha256:83e0dae9be288f7816204622aac4cb457a0d09851b6abcd94c74a072be6bb17e",
+    "player_feature_gate_passed": true,
+    "tuning_mean_checkpoint_mae": 25.024250797896944,
+    "tuning_overall_mae": 28.985417304839764,
+    "tuning_checkpoint_mae": {
+      "after_10_overs": 40.91329389047002,
+      "after_20_overs": 33.155823476867354,
+      "after_30_overs": 25.068268615029705,
+      "after_40_overs": 15.47334592707294,
+      "after_45_overs": 10.510522080044677
+    }
+  },
+  "calibration_protocol": {
+    "partition": "calibration",
+    "boundary_inputs": ["match_id", "date"],
+    "target_values_used_to_choose_boundary": false,
+    "method": "chronological whole-match split with same-date grouping",
+    "fit_fraction": 0.60,
+    "check_fraction": 0.40,
+    "boundary_rule": "choose the interior date boundary whose cumulative eligible match count is closest to 60% of eligible calibration matches; ties choose the earlier boundary",
+    "point_model_refit_partitions": ["train", "tuning"],
+    "point_model_refit_uses_calibration": false,
+    "interval_method": "checkpoint-specific symmetric split conformal around the frozen point prediction",
+    "interval_levels": [0.50, 0.80, 0.90],
+    "checkpoint_overs": [10, 20, 30, 40, 45],
+    "minimum_fit_examples_per_checkpoint": 60,
+    "finite_sample_quantile": "ceil((n + 1) * coverage) / n, capped at 1.0, numpy method=higher",
+    "lower_bound_policy": "clamp lower interval endpoint to current runs"
+  },
+  "calibration_check_readiness": {
+    "point_mean_checkpoint_mae_max": 30.0,
+    "point_checkpoint_mae_max_relative_to_tuning": 1.25,
+    "coverage_90_macro_min": 0.85,
+    "coverage_90_macro_max": 0.96,
+    "coverage_90_each_checkpoint_min": 0.80,
+    "coverage_90_each_checkpoint_max": 0.99,
+    "require_nested_intervals": true
+  },
+  "governance": {
+    "calibration_may_not_change_point_model_family": true,
+    "calibration_may_not_change_point_model_hyperparameters": true,
+    "calibration_may_not_change_feature_contract": true,
+    "final_holdout_may_be_used_for_calibration": false,
+    "final_holdout_may_be_opened_during_calibration": false,
+    "generic_accuracy_claim_allowed": false
+  }
+}

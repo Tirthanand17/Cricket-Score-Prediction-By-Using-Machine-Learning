@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field, model_validator
 
 from cricket_predictor.domain.formats import CricketFormat, limited_overs_balls_remaining
 
+TEST_VALIDATED_CHECKPOINT_BALLS = (120, 240, 360, 480, 600)
+
 
 class T20LiveState(BaseModel):
     format: CricketFormat = CricketFormat.T20
@@ -60,6 +62,108 @@ class T20PredictionRequest(T20LiveState):
         if self.wickets_last_12 > self.wickets:
             raise ValueError("wickets_last_12 cannot exceed current wickets")
         return self
+
+
+class ODILiveState(BaseModel):
+    """Live first-innings ODI state for the validated research feature contract."""
+
+    format: CricketFormat = CricketFormat.ODI
+    runs: int = Field(ge=0)
+    wickets: int = Field(ge=0, le=10)
+    legal_balls: int = Field(ge=0)
+    scheduled_overs: int = Field(default=50, ge=1, le=50)
+    balls_per_over: int = Field(default=6, ge=1, le=12)
+    batting_team: str = Field(min_length=1, max_length=100)
+    bowling_team: str = Field(min_length=1, max_length=100)
+    venue: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def validate_state(self) -> "ODILiveState":
+        if self.format != CricketFormat.ODI:
+            raise ValueError("ODILiveState only accepts ODI format")
+        limited_overs_balls_remaining(
+            legal_balls=self.legal_balls,
+            scheduled_overs=self.scheduled_overs,
+            balls_per_over=self.balls_per_over,
+        )
+        if self.wickets == 10 and self.legal_balls == 0:
+            raise ValueError("an innings cannot be all out before a legal ball")
+        return self
+
+
+class ODIPredictionRequest(ODILiveState):
+    """ODI request matching the frozen baseline-plus-player-priors model contract."""
+
+    runs_last_12: int = Field(ge=0)
+    runs_last_30: int = Field(ge=0)
+    runs_last_60: int = Field(ge=0)
+    wickets_last_30: int = Field(ge=0, le=10)
+    dot_rate_last_30: float = Field(ge=0.0, le=1.0)
+    boundary_rate_last_30: float = Field(ge=0.0, le=1.0)
+    match_date: date
+    batter_id: str = Field(min_length=1, max_length=100)
+    non_striker_id: str = Field(min_length=1, max_length=100)
+    bowler_id: str = Field(min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def validate_recent_summaries(self) -> "ODIPredictionRequest":
+        if self.legal_balls == 0:
+            raise ValueError("live innings prediction requires at least one legal ball")
+        scheduled_balls = self.scheduled_overs * self.balls_per_over
+        if self.legal_balls >= scheduled_balls or self.wickets == 10:
+            raise ValueError("the innings is already complete")
+        if self.runs_last_12 > self.runs_last_30:
+            raise ValueError("runs_last_12 cannot exceed runs_last_30")
+        if self.runs_last_30 > self.runs_last_60:
+            raise ValueError("runs_last_30 cannot exceed runs_last_60")
+        if self.wickets_last_30 > self.wickets:
+            raise ValueError("wickets_last_30 cannot exceed current wickets")
+        return self
+
+
+class TestPredictionRequest(BaseModel):
+    """Test first-innings request restricted to the five validated checkpoints."""
+
+    format: CricketFormat = CricketFormat.TEST
+    runs: int = Field(ge=0)
+    wickets: int = Field(ge=0, le=10)
+    legal_balls: int = Field(ge=1)
+    balls_per_over: int = Field(default=6, ge=1, le=12)
+    batting_team: str = Field(min_length=1, max_length=100)
+    bowling_team: str = Field(min_length=1, max_length=100)
+    venue: str | None = Field(default=None, max_length=200)
+    runs_last_12: int = Field(ge=0)
+    runs_last_30: int = Field(ge=0)
+    runs_last_60: int = Field(ge=0)
+    wickets_last_30: int = Field(ge=0, le=10)
+    wickets_last_60: int = Field(ge=0, le=10)
+    dot_rate_last_30: float = Field(ge=0.0, le=1.0)
+    boundary_rate_last_30: float = Field(ge=0.0, le=1.0)
+    match_date: date
+
+    @model_validator(mode="after")
+    def validate_state(self) -> "TestPredictionRequest":
+        if self.format != CricketFormat.TEST:
+            raise ValueError("TestPredictionRequest only accepts TEST format")
+        if self.legal_balls not in TEST_VALIDATED_CHECKPOINT_BALLS:
+            raise ValueError(
+                "Test prediction is only validated at legal-ball checkpoints: "
+                + ", ".join(str(value) for value in TEST_VALIDATED_CHECKPOINT_BALLS)
+            )
+        if self.wickets == 10:
+            raise ValueError("the innings is already complete")
+        if self.runs_last_12 > self.runs_last_30:
+            raise ValueError("runs_last_12 cannot exceed runs_last_30")
+        if self.runs_last_30 > self.runs_last_60:
+            raise ValueError("runs_last_30 cannot exceed runs_last_60")
+        if self.wickets_last_30 > self.wickets_last_60:
+            raise ValueError("wickets_last_30 cannot exceed wickets_last_60")
+        if self.wickets_last_60 > self.wickets:
+            raise ValueError("wickets_last_60 cannot exceed current wickets")
+        return self
+
+
+LivePredictionRequest = T20PredictionRequest | ODIPredictionRequest | TestPredictionRequest
 
 
 class PredictionInterval(BaseModel):

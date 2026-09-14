@@ -9,6 +9,10 @@ from cricket_predictor.features.history import (
     HISTORICAL_NUMERIC_FEATURES,
     build_first_innings_historical_priors,
 )
+from cricket_predictor.features.odi_player_history import (
+    ODI_PLAYER_HISTORY_NUMERIC_FEATURES,
+    build_odi_delivery_player_priors,
+)
 
 ODI_STATE_FEATURES = [
     "current_runs",
@@ -29,6 +33,10 @@ ODI_STATE_FEATURES = [
 ]
 
 ODI_NUMERIC_FEATURES = [*ODI_STATE_FEATURES, *HISTORICAL_NUMERIC_FEATURES]
+ODI_AUGMENTED_NUMERIC_FEATURES = [
+    *ODI_NUMERIC_FEATURES,
+    *ODI_PLAYER_HISTORY_NUMERIC_FEATURES,
+]
 
 ODI_CONTEXT_COLUMNS = [
     "match_id",
@@ -232,19 +240,33 @@ def build_odi_first_innings_features(
     ).drop(columns=["date"])
     frame = frame.merge(historical, on="match_id", how="left", validate="many_to_one")
 
+    player_history = build_odi_delivery_player_priors(
+        matches=matches,
+        innings=innings,
+        deliveries=deliveries,
+    )
+    frame = frame.merge(
+        player_history,
+        on=["match_id", "innings_no", "delivery_index"],
+        how="left",
+        validate="one_to_one",
+    )
+
     # Terminal states make the target known and would inflate evaluation metrics.
     frame = frame[(frame["balls_remaining"] > 0) & (frame["current_wickets"] < 10)].copy()
     frame["date"] = pd.to_datetime(frame["date"], errors="raise")
     frame["final_score"] = frame["final_score"].astype(float)
 
-    numeric = frame[ODI_NUMERIC_FEATURES + ["final_score"]].to_numpy(dtype=float)
+    numeric = frame[ODI_AUGMENTED_NUMERIC_FEATURES + ["final_score"]].to_numpy(
+        dtype=float
+    )
     if not np.isfinite(numeric).all():
         raise ValueError("ODI feature frame contains non-finite numeric values")
 
     output_columns = [
         *ODI_CONTEXT_COLUMNS,
         "delivery_index",
-        *ODI_NUMERIC_FEATURES,
+        *ODI_AUGMENTED_NUMERIC_FEATURES,
         "final_score",
     ]
     return frame[output_columns].reset_index(drop=True)

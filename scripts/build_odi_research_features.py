@@ -44,7 +44,8 @@ def build_research_features(
 
     calibration_end = pd.Timestamp(split_lock["splits"]["calibration"]["date_end"])
     research_matches = matches_work[matches_work["date"] <= calibration_end].copy()
-    final_matches = matches_work[matches_work["date"] >= pd.Timestamp(final_spec["date_start"])].copy()
+    final_start = pd.Timestamp(final_spec["date_start"])
+    final_matches = matches_work[matches_work["date"] >= final_start].copy()
     if set(research_matches["match_id"]) & set(final_matches["match_id"]):
         raise AssertionError("ODI research and final-holdout match IDs overlap")
 
@@ -64,7 +65,7 @@ def build_research_features(
         raise ValueError("ODI research feature builder produced no rows")
 
     feature_dates = pd.to_datetime(features["date"], errors="raise").dt.normalize()
-    if (feature_dates >= pd.Timestamp(final_spec["date_start"])).any():
+    if (feature_dates >= final_start).any():
         raise AssertionError("final ODI holdout leaked into research feature rows")
 
     partitions: dict[str, pd.DataFrame] = {}

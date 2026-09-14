@@ -1,0 +1,148 @@
+name: t20-next-generation-development-benchmark
+
+on:
+  push:
+    branches: [research/t20-next-generation-benchmark]
+    paths:
+      - .github/workflows/t20-next-generation-development-benchmark.yml
+      - config/next_generation_accuracy_lock.json
+      - scripts/benchmark_t20_walk_forward.py
+      - scripts/verify_next_generation_accuracy_lock.py
+      - src/cricket_predictor/features/**
+      - src/cricket_predictor/modeling/**
+      - src/cricket_predictor/validation/**
+      - pyproject.toml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: t20-next-generation-development-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      NUMEXPR_NUM_THREADS: "2"
+      PYTHONUNBUFFERED: "1"
+      SNAPSHOT_ID: next-gen-${{ github.run_id }}
+      RAW_ROOT: data/raw/cricsheet
+      PROCESSED_DIR: data/processed/t20-next-generation
+      REPORT: reports/t20_next_generation_walk_forward.json
+      SNAPSHOT_LOCK: config/cricsheet_t20_snapshot_lock.json
+      ACCURACY_LOCK: config/next_generation_accuracy_lock.json
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install project
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[api,dev]"
+
+      - name: Verify next-generation governance lock
+        run: python scripts/verify_next_generation_accuracy_lock.py
+
+      - name: Lint benchmark implementation
+        run: |
+          ruff check \
+            scripts/benchmark_t20_walk_forward.py \
+            src/cricket_predictor/modeling/walk_forward.py
+
+      - name: Download exact locked Cricsheet T20 source
+        run: |
+          python scripts/download_cricsheet.py \
+            --dataset t20i \
+            --output-root "$RAW_ROOT" \
+            --snapshot-id "$SNAPSHOT_ID" \
+            --lock-file "$SNAPSHOT_LOCK" \
+            --extract
+
+      - name: Build normalized T20 dataset
+        run: |
+          python scripts/build_dataset.py \
+            --extracted-dir "$RAW_ROOT/t20i/$SNAPSHOT_ID/extracted" \
+            --output-dir "$PROCESSED_DIR" \
+            --match-types T20 IT20
+
+      - name: Run holdout-safe walk-forward candidate screen
+        run: |
+          python scripts/benchmark_t20_walk_forward.py \
+            --data-dir "$PROCESSED_DIR" \
+            --accuracy-lock "$ACCURACY_LOCK" \
+            --output "$REPORT" \
+            --min-train-matches 3000 \
+            --validation-matches 750 \
+            --min-validation-matches 300 \
+            --max-folds 4 \
+            --training-stride-balls 6
+
+      - name: Write research summary
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          report_path = Path(os.environ["REPORT"])
+          lines = [
+              "# T20 next-generation development benchmark",
+              "",
+              "Development-only research. The consumed historical final holdout is excluded.",
+              "",
+          ]
+          if report_path.exists():
+              report = json.loads(report_path.read_text(encoding="utf-8"))
+              lines.extend(
+                  [
+                      f"- Development cutoff: `{report['development_end']}`",
+                      f"- Spent holdout rows used: {report['spent_holdout_rows_used']}",
+                      f"- Feature matches: {report['feature_matches']}",
+                      f"- Evaluated folds: {report['walk_forward']['evaluated_fold_count']}",
+                      f"- Development winner: `{report['development_winner']}`",
+                      "- Production model changed: false",
+                      "- Production promotion allowed: false",
+                      "",
+                      "## Ranking",
+                      "",
+                  ]
+              )
+              for index, item in enumerate(report["ranking"], start=1):
+                  lines.append(
+                      f"{index}. `{item['candidate']}` — mean MAE "
+                      f"{item['mean_primary']:.4f}, worst-fold MAE "
+                      f"{item['worst_primary']:.4f}, mean RMSE "
+                      f"{item['mean_secondary']:.4f}"
+                  )
+          else:
+              lines.append("Benchmark report was not produced.")
+          summary.write_text("\n".join(lines), encoding="utf-8")
+          PY
+
+      - name: Upload development benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: t20-next-generation-development-${{ github.run_id }}
+          retention-days: 30
+          if-no-files-found: warn
+          path: |
+            reports/t20_next_generation_walk_forward.json
+            data/raw/cricsheet/t20i/${{ env.SNAPSHOT_ID }}/source_manifest.json
+            data/processed/t20-next-generation/dataset_manifest.json
+            config/next_generation_accuracy_lock.json
+            config/cricsheet_t20_snapshot_lock.json

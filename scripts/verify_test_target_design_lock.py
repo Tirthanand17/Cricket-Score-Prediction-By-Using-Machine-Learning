@@ -16,7 +16,11 @@ EXPECTED_CHECKPOINTS = {
 }
 
 
-def verify_target_design(*, split_lock: Mapping[str, object], design_lock: Mapping[str, object]) -> None:
+def verify_target_design(
+    *,
+    split_lock: Mapping[str, object],
+    design_lock: Mapping[str, object],
+) -> None:
     if design_lock.get("protocol") != "test-target-design-v1":
         raise ValueError("unsupported Test target design protocol")
     if split_lock.get("protocol") != "test-chronological-split-v1":

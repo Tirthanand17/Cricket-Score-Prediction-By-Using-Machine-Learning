@@ -5,9 +5,20 @@ on:
     branches: [benchmark/t20-final-holdout-once]
     paths:
       - "src/cricket_predictor/modeling/portable.py"
+      - "src/cricket_predictor/modeling/t20_player_live.py"
       - "tests/unit/test_portable_model.py"
+      - "tests/unit/test_player_history.py"
+      - "tests/unit/test_player_walk_forward.py"
+      - "tests/unit/test_predictor_serving.py"
       - "scripts/evaluate_t20_final_holdout_once.py"
       - "scripts/validate_t20_portable_streaming.py"
+      - "scripts/verify_t20_candidate_lock.py"
+      - "config/t20_player_live_candidate_lock.json"
+      - "config/t20_walk_forward_context_lock.json"
+      - "config/t20_final_holdout_evaluation_lock.json"
+      - "config/cricsheet_t20_snapshot_lock.json"
+      - "constraints/t20-frozen.txt"
+      - ".github/workflows/t20_final_holdout_once.yml"
       - ".github/workflows/t20_final_preflight.yml"
 
 concurrency:
@@ -17,34 +28,79 @@ concurrency:
 jobs:
   preflight:
     runs-on: ubuntu-latest
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+      CONSTRAINTS: constraints/t20-frozen.txt
+      SNAPSHOT_LOCK: config/cricsheet_t20_snapshot_lock.json
+      CANDIDATE_LOCK: config/t20_player_live_candidate_lock.json
+      CONTEXT_LOCK: config/t20_walk_forward_context_lock.json
+      EVALUATION_LOCK: config/t20_final_holdout_evaluation_lock.json
+
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
+      - name: Set up frozen Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.12.14"
           cache: pip
 
-      - name: Install project
-        run: python -m pip install --upgrade pip && pip install -e ".[api,dev]"
+      - name: Install frozen project environment
+        run: |
+          python -m pip install pip==26.2.1
+          pip install -e ".[api,dev]" -c "$CONSTRAINTS"
+          python -m pip check
 
       - name: Lint final-evaluation code
         run: |
           ruff check \
             src/cricket_predictor/modeling/portable.py \
+            src/cricket_predictor/modeling/t20_player_live.py \
             tests/unit/test_portable_model.py \
             scripts/evaluate_t20_final_holdout_once.py \
-            scripts/validate_t20_portable_streaming.py
+            scripts/validate_t20_portable_streaming.py \
+            scripts/verify_t20_candidate_lock.py
 
-      - name: Verify portable streaming and walk-forward contracts
+      - name: Verify frozen contracts
         run: |
           pytest -q \
             tests/unit/test_portable_model.py \
             tests/unit/test_player_history.py \
             tests/unit/test_player_walk_forward.py \
             tests/unit/test_predictor_serving.py
+          python scripts/verify_t20_candidate_lock.py \
+            --candidate-lock "$CANDIDATE_LOCK" \
+            --dataset-lock "$SNAPSHOT_LOCK"
+          python scripts/verify_t20_walk_forward_context_lock.py \
+            --context-lock "$CONTEXT_LOCK" \
+            --candidate-lock "$CANDIDATE_LOCK" \
+            --dataset-lock "$SNAPSHOT_LOCK"
+
+      - name: Verify preregistration remains closed
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          lock = json.loads(Path(os.environ["EVALUATION_LOCK"]).read_text(encoding="utf-8"))
+          if lock["protocol"] != "t20-final-holdout-one-shot-v1":
+              raise SystemExit("final protocol drifted")
+          if lock["created_before_final_holdout_open"] is not True:
+              raise SystemExit("final evaluation is not preregistered")
+          if lock["post_holdout_model_selection_allowed"] is not False:
+              raise SystemExit("post-holdout model selection must remain forbidden")
+          if lock["generic_90_percent_accuracy_claim_allowed"] is not False:
+              raise SystemExit("generic 90% accuracy claims must remain forbidden")
+          if int(lock["final_holdout_expected_matches"]) != 1142:
+              raise SystemExit("final match-count lock drifted")
+          print("preregistration_closed=passed")
+          print("final_holdout_predictions_generated=0")
+          PY
 
       - name: Verify evaluator remains locked without confirmation
         shell: bash

@@ -1,0 +1,191 @@
+name: odi-player-feature-benchmark
+
+on:
+  push:
+    branches: [feature/odi-historical-research]
+    paths:
+      - "config/RUN_ODI_PLAYER_FEATURE_BENCHMARK.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: odi-player-feature-benchmark
+  cancel-in-progress: true
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      PYTHONUNBUFFERED: "1"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+      SNAPSHOT_ID: odi-player-${{ github.run_id }}
+      RAW_ROOT: data/raw/cricsheet
+      DATA_DIR: data/processed/odi-player-${{ github.run_id }}
+      FEATURE_DIR: data/features/odi-player-${{ github.run_id }}
+      PROFILE_PATH: reports/odi_player_source_profile.json
+      REPORT_PATH: reports/odi_player_feature_benchmark.json
+      SNAPSHOT_LOCK: config/cricsheet_odi_snapshot_lock.json
+      SPLIT_LOCK: config/odi_split_lock.json
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          python -m pip check
+
+      - name: Validate ODI player-feature code
+        run: |
+          ruff check \
+            src/cricket_predictor/features/history.py \
+            src/cricket_predictor/features/odi.py \
+            src/cricket_predictor/features/odi_player_history.py \
+            src/cricket_predictor/modeling/odi.py \
+            src/cricket_predictor/modeling/odi_evaluate.py \
+            scripts/build_odi_research_features.py \
+            scripts/benchmark_odi_player_features.py \
+            tests/unit/test_odi_features.py \
+            tests/unit/test_odi_player_history.py \
+            tests/unit/test_odi_modeling.py
+          pytest -q \
+            tests/unit/test_odi_features.py \
+            tests/unit/test_odi_player_history.py \
+            tests/unit/test_odi_history_features.py \
+            tests/unit/test_odi_evaluate.py \
+            tests/unit/test_odi_modeling.py \
+            tests/unit/test_odi_research_locks.py
+
+      - name: Materialize exact locked ODI source
+        run: |
+          python scripts/download_cricsheet.py \
+            --dataset odi \
+            --output-root "$RAW_ROOT" \
+            --snapshot-id "$SNAPSHOT_ID" \
+            --lock-file "$SNAPSHOT_LOCK" \
+            --extract
+
+      - name: Build exact normalized ODI dataset
+        run: |
+          python scripts/build_dataset.py \
+            --extracted-dir "$RAW_ROOT/odi/$SNAPSHOT_ID/extracted" \
+            --output-dir "$DATA_DIR" \
+            --match-types ODI
+
+      - name: Reproduce locked metadata profile
+        run: |
+          python scripts/profile_odi_dataset.py \
+            --data-dir "$DATA_DIR" \
+            --output "$PROFILE_PATH"
+          python scripts/verify_odi_research_locks.py \
+            --source-manifest "$RAW_ROOT/odi/$SNAPSHOT_ID/source_manifest.json" \
+            --profile "$PROFILE_PATH" \
+            --snapshot-lock "$SNAPSHOT_LOCK" \
+            --split-lock "$SPLIT_LOCK"
+
+      - name: Build pre-final feature partitions
+        run: |
+          python scripts/build_odi_research_features.py \
+            --data-dir "$DATA_DIR" \
+            --split-lock "$SPLIT_LOCK" \
+            --output-dir "$FEATURE_DIR"
+
+      - name: Compare baseline and player-prior contracts on tuning only
+        run: |
+          python scripts/benchmark_odi_player_features.py \
+            --feature-dir "$FEATURE_DIR" \
+            --split-lock "$SPLIT_LOCK" \
+            --output "$REPORT_PATH"
+
+      - name: Verify player-feature governance
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(Path(os.environ["REPORT_PATH"]).read_text(encoding="utf-8"))
+          if report["selection_partition"] != "tuning":
+              raise SystemExit("ODI player features were not evaluated on tuning")
+          if report["hyperparameters_changed"] is not False:
+              raise SystemExit("ODI player experiment changed model hyperparameters")
+          if report["calibration_partition_used_for_selection"] is not False:
+              raise SystemExit("ODI calibration data was used for feature selection")
+          if report["final_holdout_opened"] is not False:
+              raise SystemExit("ODI final holdout was opened")
+          if report["final_holdout_predictions_generated"] is not False:
+              raise SystemExit("ODI final predictions were generated")
+          print("odi_player_feature_governance=passed")
+          print(f"player_feature_gate_passed={report['player_feature_gate_passed']}")
+          print(f"selected_feature_contract={report['selected_feature_contract']}")
+          print("calibration_used_for_selection=false")
+          print("final_holdout_opened=false")
+          PY
+
+      - name: Write benchmark summary
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(Path(os.environ["REPORT_PATH"]).read_text(encoding="utf-8"))
+          base = report["baseline"]
+          player = report["player_augmented"]
+          lines = [
+              "# ODI player-prior feature gate",
+              "",
+              f"- Gate passed: **{report['player_feature_gate_passed']}**",
+              f"- Selected feature contract: **{report['selected_feature_contract']}**",
+              f"- Baseline features: {report['baseline_feature_count']}",
+              f"- Augmented features: {report['augmented_feature_count']}",
+              f"- Mean checkpoint MAE improvement: {report['mean_checkpoint_mae_improvement']:.4f} runs",
+              f"- Baseline mean checkpoint MAE: {base['mean_checkpoint_mae']:.4f}",
+              f"- Player mean checkpoint MAE: {player['mean_checkpoint_mae']:.4f}",
+              f"- Baseline overall MAE: {base['overall']['mae']:.4f}",
+              f"- Player overall MAE: {player['overall']['mae']:.4f}",
+              "- Calibration used for selection: false",
+              "- Final holdout opened: false",
+              "",
+              "## Fixed checkpoint comparison",
+          ]
+          for label, base_values in base["checkpoints"].items():
+              player_values = player["checkpoints"][label]
+              delta = report["checkpoint_mae_delta_augmented_minus_baseline"][label]
+              lines.append(
+                  f"- {label}: baseline {base_values['mae']:.4f}; "
+                  f"player {player_values['mae']:.4f}; delta {delta:+.4f}"
+              )
+          lines.extend(["", "## Top augmented feature importances"])
+          for item in report["augmented_feature_importance"][:12]:
+              lines.append(f"- {item['feature']}: {item['importance']:.6f}")
+          Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text("\n".join(lines), encoding="utf-8")
+          PY
+
+      - name: Preserve ODI player-feature evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: odi-player-feature-benchmark-${{ github.run_id }}
+          retention-days: 90
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            reports/odi_player_feature_benchmark.json
+            reports/odi_player_source_profile.json
+            data/features/odi-player-${{ github.run_id }}/feature_manifest.json
+            data/raw/cricsheet/odi/${{ env.SNAPSHOT_ID }}/source_manifest.json
+            data/processed/odi-player-${{ github.run_id }}/dataset_manifest.json
+            config/cricsheet_odi_snapshot_lock.json
+            config/odi_split_lock.json

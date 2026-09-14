@@ -56,9 +56,9 @@ def train_odi_point_models(
     models: dict[str, Any] = {
         "xgboost": XGBRegressor(
             objective="reg:squarederror",
-            n_estimators=650,
+            n_estimators=500,
             learning_rate=0.03,
-            max_depth=7,
+            max_depth=6,
             min_child_weight=5,
             subsample=0.88,
             colsample_bytree=0.90,
@@ -69,8 +69,9 @@ def train_odi_point_models(
             tree_method="hist",
         ),
         "extra_trees": ExtraTreesRegressor(
-            n_estimators=500,
-            min_samples_leaf=2,
+            n_estimators=300,
+            min_samples_leaf=5,
+            max_depth=24,
             max_features=0.85,
             bootstrap=False,
             random_state=43,
@@ -78,7 +79,7 @@ def train_odi_point_models(
         ),
         "hist_gradient_boosting": HistGradientBoostingRegressor(
             learning_rate=0.04,
-            max_iter=400,
+            max_iter=300,
             max_leaf_nodes=31,
             min_samples_leaf=25,
             l2_regularization=1.5,

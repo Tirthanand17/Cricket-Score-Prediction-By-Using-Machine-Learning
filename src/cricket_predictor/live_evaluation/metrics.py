@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable, Mapping
 from statistics import median
-from typing import Iterable, Mapping
 
 
 def _coverage(row: Mapping[str, object], level: int) -> bool | None:

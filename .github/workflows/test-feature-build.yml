@@ -33,7 +33,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Confirm feature-build trigger marker
-        run: test "$(cat config/RUN_TEST_FEATURE_BUILD.txt)" = "RUN-ONCE-TEST-FEATURE-BUILD-1"
+        run: test "$(cat config/RUN_TEST_FEATURE_BUILD.txt)" = "RUN-ONCE-TEST-FEATURE-BUILD-2"
 
       - name: Set up Python
         uses: actions/setup-python@v5

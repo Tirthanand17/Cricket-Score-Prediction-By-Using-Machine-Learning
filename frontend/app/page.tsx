@@ -69,7 +69,8 @@ export default function DashboardPage() {
           </div>
         </div>
         <div className="topbar-actions">
-          <span className="soft-pill">Frozen v2 benchmark</span>
+          <a className="soft-pill" href="/runtime">Runtime</a>
+          <a className="soft-pill" href="/predict">Predict</a>
           <span className="status-pill online">
             <span className="status-dot" />
             Final holdout complete
@@ -88,8 +89,8 @@ export default function DashboardPage() {
           </p>
           <div className="format-row">
             <span className="format-pill active">T20 · Final historical benchmark</span>
-            <span className="format-pill disabled">ODI · Separate future study</span>
-            <span className="format-pill disabled">Test · Separate future study</span>
+            <span className="format-pill">ODI · Production integrated</span>
+            <span className="format-pill">Test · Production integrated</span>
           </div>
         </div>
 

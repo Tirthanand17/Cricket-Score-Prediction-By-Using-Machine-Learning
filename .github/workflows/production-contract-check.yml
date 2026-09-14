@@ -1,0 +1,71 @@
+name: production-contract-check
+
+on:
+  push:
+    branches: [feature/production-integration]
+    paths:
+      - "config/production_model_registry.json"
+      - "src/cricket_predictor/domain/schemas.py"
+      - "src/cricket_predictor/service/production_registry.py"
+      - "src/cricket_predictor/service/router.py"
+      - "scripts/verify_production_registry.py"
+      - "tests/unit/test_schemas.py"
+      - "tests/unit/test_production_registry.py"
+      - "tests/unit/test_service_router.py"
+      - ".github/workflows/production-contract-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  production-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out integration branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          python -m pip check
+
+      - name: Lint production contract
+        run: |
+          ruff check \
+            src/cricket_predictor/domain/schemas.py \
+            src/cricket_predictor/service/production_registry.py \
+            src/cricket_predictor/service/router.py \
+            scripts/verify_production_registry.py \
+            tests/unit/test_schemas.py \
+            tests/unit/test_production_registry.py \
+            tests/unit/test_service_router.py
+
+      - name: Test production contract
+        run: |
+          pytest -q \
+            tests/unit/test_schemas.py \
+            tests/unit/test_production_registry.py \
+            tests/unit/test_service_router.py \
+            tests/unit/test_predictor_serving.py
+
+      - name: Verify sealed evidence provenance
+        run: python scripts/verify_production_registry.py
+
+      - name: Confirm production remains fail closed
+        run: |
+          python - <<'PY'
+          from cricket_predictor.service.production_registry import load_production_registry
+
+          registry = load_production_registry("config/production_model_registry.json")
+          if any(record.promotable for record in registry.records.values()):
+              raise SystemExit("model unexpectedly promotable before artifact promotion")
+          print("production_fail_closed=passed")
+          PY

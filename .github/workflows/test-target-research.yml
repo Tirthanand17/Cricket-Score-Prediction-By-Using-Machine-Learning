@@ -32,7 +32,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Confirm target-research trigger marker
-        run: test "$(cat config/RUN_TEST_TARGET_RESEARCH.txt)" = "RUN-ONCE-TEST-TARGET-RESEARCH-1"
+        run: test "$(cat config/RUN_TEST_TARGET_RESEARCH.txt)" = "RUN-ONCE-TEST-TARGET-RESEARCH-2"
 
       - name: Set up Python
         uses: actions/setup-python@v5

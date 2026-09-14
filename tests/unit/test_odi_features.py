@@ -56,10 +56,20 @@ def _deliveries(match_id: str = "m1", balls: int = 300) -> pd.DataFrame:
                 "is_legal": True,
                 "batting_team": "A",
                 "bowling_team": "B",
+                "batter": "A Batter",
+                "batter_id": "bat-a",
+                "non_striker": "A Non Striker",
+                "non_striker_id": "bat-b",
+                "bowler": "B Bowler",
+                "bowler_id": "bowl-b",
                 "cumulative_runs": ball,
                 "cumulative_wickets": 0,
                 "runs_total": 1,
                 "runs_batter": 1,
+                "wides": 0,
+                "byes": 0,
+                "legbyes": 0,
+                "penalty": 0,
             }
         )
     return pd.DataFrame(rows)
@@ -81,6 +91,8 @@ def test_odi_features_use_50_over_state_and_exclude_terminal_row() -> None:
     assert features.loc[features["legal_balls"] == 60, "phase_code"].iloc[0] == 0.0
     assert features.loc[features["legal_balls"] == 61, "phase_code"].iloc[0] == 1.0
     assert features.loc[features["legal_balls"] == 241, "phase_code"].iloc[0] == 2.0
+    assert features.iloc[0]["batter_prior_matches"] == 0.0
+    assert features.iloc[0]["bowler_prior_matches"] == 0.0
     assert "final_score" in features.columns
 
 

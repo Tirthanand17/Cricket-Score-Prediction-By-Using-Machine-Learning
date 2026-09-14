@@ -11,8 +11,8 @@ from cricket_predictor.domain.schemas import (
 from cricket_predictor.service.production_registry import load_production_registry
 from cricket_predictor.service.router import (
     ModelNotPromotedError,
-    PredictionRoutingError,
     parse_live_prediction_request,
+    PredictionRoutingError,
     resolve_production_model,
 )
 

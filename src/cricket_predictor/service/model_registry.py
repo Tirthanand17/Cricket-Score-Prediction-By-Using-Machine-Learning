@@ -2,7 +2,7 @@
 
 Research validation and deployable serving are deliberately separate states. A
 format is only serving-ready when the runtime artifact contract for that format
-has been implemented and its required artifact is configured.
+has been implemented and all required artifacts are configured.
 """
 
 from __future__ import annotations
@@ -42,6 +42,10 @@ def _artifact_configured(env_name: str | None) -> bool:
 def production_model_registry() -> dict[CricketFormat, ModelFormatStatus]:
     """Return the current format integration state without loading model bytes."""
     t20_configured = _artifact_configured("T20_MODEL_PATH")
+    odi_model_configured = _artifact_configured("ODI_MODEL_PATH")
+    odi_context_configured = _artifact_configured("ODI_CONTEXT_PATH")
+    odi_ready = odi_model_configured and odi_context_configured
+
     return {
         CricketFormat.T20: ModelFormatStatus(
             format=CricketFormat.T20,
@@ -54,14 +58,15 @@ def production_model_registry() -> dict[CricketFormat, ModelFormatStatus]:
         ),
         CricketFormat.ODI: ModelFormatStatus(
             format=CricketFormat.ODI,
-            research_status="validated",
-            serving_status="integration_pending",
-            serving_ready=False,
-            artifact_env="ODI_MODEL_PATH",
-            artifact_configured=_artifact_configured("ODI_MODEL_PATH"),
+            research_status="validated_final_holdout_spent",
+            serving_status="ready" if odi_ready else "artifacts_not_configured",
+            serving_ready=odi_ready,
+            artifact_env="ODI_MODEL_PATH + ODI_CONTEXT_PATH",
+            artifact_configured=odi_ready,
             notes=(
-                "Historical model is validated, but no deployable ODI bundle and "
-                "live feature-serving contract has been frozen yet."
+                "Validated 31-feature ODI serving contract is implemented. "
+                "Context must be rebuilt strictly before each prediction date; "
+                "calibrated intervals are returned only at locked checkpoints."
             ),
         ),
         CricketFormat.TEST: ModelFormatStatus(

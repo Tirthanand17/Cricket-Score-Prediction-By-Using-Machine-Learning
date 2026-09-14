@@ -1,6 +1,6 @@
 {
   "candidate_id": "t20-player-live-extra-trees-v2-asof",
-  "status": "corrected-tuning-confirmed-calibration-pending",
+  "status": "reproducibility-refreeze-before-final-holdout",
   "dataset_sha256": "966b20e62138fe38e2112935080e29f6c48db3bb5fc15dc6c51cea61079c9391",
   "feature_semantics_revision": "player-priors-strict-asof-before-date-v2",
   "feature_contract": [
@@ -53,6 +53,26 @@
     "fit_partitions": ["train", "tuning"],
     "model_selection_after_lock": false
   },
+  "execution_reproducibility": {
+    "training_jobs": 1,
+    "thread_environment": {
+      "OMP_NUM_THREADS": 1,
+      "OPENBLAS_NUM_THREADS": 1,
+      "MKL_NUM_THREADS": 1,
+      "NUMEXPR_NUM_THREADS": 1
+    },
+    "python_version": "3.12.14",
+    "dependency_constraints": "constraints/t20-frozen.txt",
+    "reason": "freeze execution determinism after independent pre-holdout rebuilds of the all-core candidate produced small calibration variation; no final-holdout predictions were generated"
+  },
+  "calibration_acceptance_gates": {
+    "overall_mae_max": 16.0,
+    "after_10_overs_mae_max": 15.0,
+    "after_15_overs_within_20_runs_min": 0.88,
+    "after_18_overs_within_20_runs_min": 0.97,
+    "interval_90_coverage_min": 0.88,
+    "interval_90_coverage_max": 0.92
+  },
   "selection_evidence": {
     "source": "reports/t20_player_variant_comparison_asof_v2.json",
     "scope": "archived historical tuning data only; calibration and final holdout untouched",
@@ -94,7 +114,8 @@
   "final_evaluation": {
     "partition": "hidden-final-test",
     "matches": 1142,
-    "exposure_policy": "one-shot blocked until corrected calibration, artifact verification, and walk-forward serving-parity gates pass",
-    "metric_definition_locked": true
+    "exposure_policy": "one-shot blocked until deterministic artifact reproduction, artifact verification, calibration streaming parity, and walk-forward serving-parity gates pass",
+    "metric_definition_locked": true,
+    "predictions_generated": false
   }
 }

@@ -112,20 +112,24 @@ jobs:
 
           p = json.loads(Path(os.environ["PROFILE_PATH"]).read_text(encoding="utf-8"))
           overall = p["overall"]
+          candidate = p["model_candidate_population"]["overall"]
           lines = [
               "# Test pre-final target profile",
               "",
               f"- Pre-final first innings: **{p['prefinal_matches']}**",
               f"- Terminations: {overall['termination_counts']}",
-              f"- Final-runs median / p90: {overall['final_runs']['p50']:.1f} / {overall['final_runs']['p90']:.1f}",
-              f"- Legal-balls median / p90: {overall['legal_balls']['p50']:.1f} / {overall['legal_balls']['p90']:.1f}",
+              f"- Score-model candidate innings: **{candidate['matches']}**",
+              f"- Final-runs median / p90: {candidate['final_runs']['p50']:.1f} / {candidate['final_runs']['p90']:.1f}",
               "- Final holdout opened: false",
               "- Model training performed: false",
               "",
-              "## Candidate checkpoint availability",
+              "## Active score-model population after fixed checkpoints",
           ]
-          for overs, values in overall["checkpoint_availability"].items():
-              lines.append(f"- {overs} overs: {values['eligible_matches']} ({values['fraction']:.2%})")
+          for overs, values in candidate["checkpoint_availability"].items():
+              lines.append(
+                  f"- {overs} overs: {values['active_after_checkpoint_matches']} "
+                  f"({values['active_after_checkpoint_fraction']:.2%})"
+              )
           Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text("\n".join(lines), encoding="utf-8")
           PY
 

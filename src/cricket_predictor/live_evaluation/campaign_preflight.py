@@ -1,6 +1,6 @@
 """Read-only safety checks before prospective live evidence collection.
 
-The preflight never captures a prediction and never changes a model.  It validates
+The preflight never captures a prediction and never changes a model. It validates
 that the normalized feed, serving runtime and evidence journal are mutually
 consistent before a preregistered checkpoint is reached.
 """
@@ -65,7 +65,7 @@ def assess_campaign_preflight(
 ) -> dict[str, object]:
     """Assess whether a collector can safely operate for one normalized fixture.
 
-    This function is deliberately pure and read-only.  It does not call the
+    This function is deliberately pure and read-only. It does not call the
     prediction endpoint, write the journal or resolve outcomes.
     """
 
@@ -91,12 +91,6 @@ def assess_campaign_preflight(
     fixture_records = _fixture_records(records, envelope)
     primary_balls = PRIMARY_CHECKPOINT_BALLS[envelope.format]
     primary_label = _primary_label(envelope.format)
-    primary_records = [
-        item for item in fixture_records if item.get("checkpoint_label") == primary_label
-    ]
-    unresolved_primary = [
-        item for item in primary_records if item.get("actual_total") is None
-    ]
 
     match_date: str | None = None
     legal_balls: int | None = None
@@ -120,9 +114,17 @@ def assess_campaign_preflight(
                     f"runtime context_before={context_before}, feed match_date={match_date}"
                 )
 
+    primary_records = [
+        item for item in fixture_records if item.get("checkpoint_label") == primary_label
+    ]
+    unresolved_primary = [
+        item for item in primary_records if item.get("actual_total") is None
+    ]
+
+    if envelope.status == "live_first_innings":
         if primary_records:
             capture_state = "already_captured"
-        elif legal_balls > primary_balls:
+        elif legal_balls is not None and legal_balls > primary_balls:
             capture_state = "primary_checkpoint_missed"
             errors.append(
                 "primary_checkpoint_missed: "
@@ -143,7 +145,7 @@ def assess_campaign_preflight(
             capture_state = "complete_without_primary_capture"
             errors.append("first_innings_completed_without_primary_capture")
 
-    if fixture_records and len(primary_records) > 1:
+    if len(primary_records) > 1:
         errors.append("duplicate_primary_records_detected")
 
     remaining_legal_balls: int | None = None

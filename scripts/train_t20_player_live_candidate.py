@@ -16,6 +16,7 @@ from cricket_predictor.modeling.evaluate import (
     regression_metrics,
     stage_metrics,
 )
+from cricket_predictor.modeling.portable import save_t20_portable_bundle
 from cricket_predictor.modeling.split import chronological_split, split_tuning_calibration
 from cricket_predictor.modeling.t20 import (
     calibrate_t20_intervals,
@@ -38,12 +39,25 @@ def main() -> None:
         default=Path("models/t20-player-live/model.joblib"),
     )
     parser.add_argument(
+        "--portable-output-dir",
+        type=Path,
+        default=None,
+        help="Optional directory for checksum-verifiable split model components.",
+    )
+    parser.add_argument(
+        "--no-joblib",
+        action="store_true",
+        help="Do not write the legacy multi-gigabyte single-file joblib bundle.",
+    )
+    parser.add_argument(
         "--report-output",
         type=Path,
         default=Path("reports/t20_player_live_artifact.json"),
     )
     parser.add_argument("--half-life-days", type=float, default=FROZEN_HALF_LIFE_DAYS)
     args = parser.parse_args()
+    if args.no_joblib and args.portable_output_dir is None:
+        parser.error("--no-joblib requires --portable-output-dir")
 
     matches = pd.read_parquet(args.data_dir / "matches.parquet")
     innings = pd.read_parquet(args.data_dir / "innings.parquet")
@@ -119,14 +133,22 @@ def main() -> None:
         },
     }
 
-    save_t20_bundle(bundle, args.model_output)
+    manifest_path = None
+    if args.portable_output_dir is not None:
+        manifest_path = save_t20_portable_bundle(bundle, args.portable_output_dir)
+    if not args.no_joblib:
+        save_t20_bundle(bundle, args.model_output)
+
     args.report_output.parent.mkdir(parents=True, exist_ok=True)
     args.report_output.write_text(
         json.dumps(report, indent=2, sort_keys=True),
         encoding="utf-8",
     )
     print(json.dumps(report, indent=2, sort_keys=True))
-    print(f"model={args.model_output}")
+    if not args.no_joblib:
+        print(f"model={args.model_output}")
+    if manifest_path is not None:
+        print(f"portable_manifest={manifest_path}")
 
 
 if __name__ == "__main__":

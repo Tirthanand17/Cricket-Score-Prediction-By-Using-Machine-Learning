@@ -1,4 +1,4 @@
-from cricket_predictor.ingestion.cricsheet import parse_match
+from cricket_predictor.ingestion.cricsheet import CRICSHEET_ARCHIVES, parse_match
 
 
 def _sample_match() -> dict:
@@ -72,6 +72,9 @@ def test_parser_normalizes_match_innings_and_deliveries() -> None:
     assert parsed.match["format"] == "IT20"
     assert parsed.match["scheduled_balls"] == 120
     assert parsed.match["winner"] == "Team A"
+    assert parsed.match["date"] == "2026-01-01"
+    assert parsed.match["date_end"] == "2026-01-01"
+    assert parsed.match["match_days_recorded"] == 1
     assert len(parsed.innings) == 1
     assert len(parsed.deliveries) == 3
 
@@ -101,3 +104,29 @@ def test_parser_converts_revised_target_overs_to_balls() -> None:
     )
     parsed = parse_match(payload, match_id="reduced")
     assert parsed.innings[1]["target_balls"] == 63
+
+
+def test_parser_normalizes_multiday_test_and_declared_innings() -> None:
+    payload = _sample_match()
+    payload["info"]["match_type"] = "Test"
+    payload["info"]["event"]["name"] = "Sample Test"
+    payload["info"]["dates"] = [
+        "2026-01-01",
+        "2026-01-02",
+        "2026-01-03",
+        "2026-01-04",
+        "2026-01-05",
+    ]
+    payload["info"].pop("overs")
+    payload["innings"][0]["declared"] = True
+
+    parsed = parse_match(payload, match_id="sample-test")
+
+    assert CRICSHEET_ARCHIVES["test"].endswith("/tests_json.zip")
+    assert parsed.match["format"] == "Test"
+    assert parsed.match["date"] == "2026-01-01"
+    assert parsed.match["date_end"] == "2026-01-05"
+    assert parsed.match["match_days_recorded"] == 5
+    assert parsed.match["scheduled_overs"] is None
+    assert parsed.match["scheduled_balls"] is None
+    assert parsed.innings[0]["declared"] is True

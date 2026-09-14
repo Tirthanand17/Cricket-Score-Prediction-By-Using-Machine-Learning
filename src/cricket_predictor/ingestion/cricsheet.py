@@ -16,6 +16,7 @@ from typing import Any
 
 CRICSHEET_ARCHIVES: dict[str, str] = {
     "t20i": "https://cricsheet.org/downloads/t20s_json.zip",
+    "odi": "https://cricsheet.org/downloads/odis_json.zip",
 }
 
 DOWNLOAD_ATTEMPTS = 4

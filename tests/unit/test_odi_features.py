@@ -103,3 +103,27 @@ def test_odi_features_keep_short_all_out_innings() -> None:
     )
     assert not features.empty
     assert features["legal_balls"].max() == 239
+
+
+def test_odi_features_drop_bounded_post_schedule_miscount_states() -> None:
+    features = build_odi_first_innings_features(
+        matches=_match(),
+        innings=_innings(legal_balls=301),
+        deliveries=_deliveries(balls=301),
+    )
+    assert len(features) == 299
+    assert features["legal_balls"].max() == 299
+    assert (features["balls_remaining"] > 0).all()
+
+
+def test_odi_features_fail_on_more_than_one_over_of_schedule_overrun() -> None:
+    try:
+        build_odi_first_innings_features(
+            matches=_match(),
+            innings=_innings(legal_balls=307),
+            deliveries=_deliveries(balls=307),
+        )
+    except ValueError as exc:
+        assert "more than one over" in str(exc)
+    else:
+        raise AssertionError("large ODI schedule overruns must fail closed")

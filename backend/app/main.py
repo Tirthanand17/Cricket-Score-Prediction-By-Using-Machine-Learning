@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from cricket_predictor.domain.schemas import InningsTotalPrediction, T20PredictionRequest
 from cricket_predictor.features.player_context_io import load_t20_player_context_store
 from cricket_predictor.modeling.t20 import T20ModelBundle, load_t20_bundle
+from cricket_predictor.service.model_registry import production_model_registry
 from cricket_predictor.service.predictor import (
     PredictionInputError,
     model_requires_historical_context,
@@ -21,7 +22,7 @@ from cricket_predictor.service.predictor import (
 
 app = FastAPI(
     title="Cricket Score Prediction API",
-    version="0.1.0",
+    version="0.2.0",
     description="Format-aware cricket innings score forecasting service.",
 )
 
@@ -77,6 +78,19 @@ def load_configured_t20_model() -> T20ModelBundle:
 @app.get("/health", tags=["system"])
 def health() -> dict[str, str]:
     return {"status": "ok", "service": "cricket-score-prediction"}
+
+
+@app.get("/v1/models", tags=["models"])
+def model_registry() -> dict[str, object]:
+    """Expose research and serving readiness independently for every format."""
+    registry = production_model_registry()
+    return {
+        "formats": [registry[format_].as_dict() for format_ in registry],
+        "production_policy": (
+            "research validation does not imply serving readiness; a format must "
+            "have a frozen deployable artifact and live feature contract"
+        ),
+    }
 
 
 @app.get("/v1/models/current", tags=["models"])

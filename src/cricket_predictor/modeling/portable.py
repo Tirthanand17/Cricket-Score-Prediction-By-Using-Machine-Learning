@@ -1,22 +1,29 @@
 """Portable, checksum-verifiable persistence for frozen T20 model bundles.
 
 The legacy single-file joblib bundle can become several gigabytes because it pickles
-multiple XGBoost sklearn wrappers together.  This module stores the point model and
+multiple XGBoost sklearn wrappers together. This module stores the point model and
 quantile boosters separately and keeps a small JSON manifest that can be verified
 without deserializing the whole model package into memory.
 """
 
 from __future__ import annotations
 
+import gc
 import hashlib
 import json
 from pathlib import Path
 from typing import Any
 
 import joblib
+import numpy as np
+import pandas as pd
 from xgboost import XGBRegressor
 
-from cricket_predictor.modeling.calibration import IntervalCalibration
+from cricket_predictor.modeling.calibration import (
+    IntervalCalibration,
+    apply_interval_calibration,
+)
+from cricket_predictor.modeling.ensemble import ensemble_prediction
 from cricket_predictor.modeling.t20 import T20ModelBundle
 
 PORTABLE_FORMAT_VERSION = 1
@@ -39,12 +46,25 @@ def _relative_file_record(root: Path, path: Path) -> dict[str, Any]:
     }
 
 
+def _calibration_from_manifest(manifest: dict[str, Any]) -> IntervalCalibration | None:
+    calibration_data = manifest.get("calibration")
+    if calibration_data is None:
+        return None
+    return IntervalCalibration(
+        offsets={
+            int(level): float(value)
+            for level, value in calibration_data["offsets"].items()
+        },
+        calibration_rows=int(calibration_data["calibration_rows"]),
+    )
+
+
 def save_t20_portable_bundle(bundle: T20ModelBundle, root: Path) -> Path:
     """Save a frozen T20 bundle as independently verifiable model components.
 
-    Date-scoped team/player context is intentionally not embedded.  The frozen
+    Date-scoped team/player context is intentionally not embedded. The frozen
     production candidate uses one Extra Trees point model plus XGBoost quantile
-    models.  Unsupported model types fail closed rather than silently changing the
+    models. Unsupported model types fail closed rather than silently changing the
     persistence contract.
     """
     if bundle.context_store is not None or bundle.player_context_store is not None:
@@ -163,8 +183,84 @@ def verify_t20_portable_bundle(root: Path) -> dict[str, Any]:
     return manifest
 
 
+def predict_t20_portable_streaming(
+    root: Path,
+    frame: pd.DataFrame,
+    *,
+    verify: bool = True,
+) -> pd.DataFrame:
+    """Predict with bounded model memory by loading portable components sequentially.
+
+    The feature frame itself stays resident, but only one model component is loaded
+    at a time. This avoids the multi-gigabyte peak caused by deserializing the full
+    point-plus-quantile bundle in one Python object.
+    """
+    if verify:
+        manifest = verify_t20_portable_bundle(root)
+    else:
+        manifest = json.loads((root / MANIFEST_NAME).read_text(encoding="utf-8"))
+
+    features = list(manifest["features"])
+    required = set(features) | {"current_runs", "legal_balls"}
+    missing = sorted(required - set(frame.columns))
+    if missing:
+        raise ValueError(f"portable prediction frame missing columns: {missing}")
+    if frame.empty:
+        raise ValueError("portable prediction frame is empty")
+    if frame[features].isna().any().any():
+        raise ValueError("portable prediction frame contains missing feature values")
+
+    x = frame[features]
+    current_runs = frame["current_runs"].to_numpy(dtype=float)
+
+    point_record = manifest["point_models"]["extra_trees"]
+    point_model = joblib.load(root / point_record["path"])
+    remaining = np.asarray(point_model.predict(x), dtype=float)
+    del point_model
+    gc.collect()
+
+    point_total = current_runs + np.maximum(remaining, 0.0)
+    point = ensemble_prediction(
+        frame=frame,
+        model_predictions={"extra_trees": point_total},
+        weights=manifest["ensemble_weights"],
+    )
+    point = np.maximum(point, current_runs)
+
+    quantile_columns: list[np.ndarray] = []
+    ordered_quantiles = sorted(
+        manifest["quantile_models"].items(), key=lambda item: float(item[0])
+    )
+    for _alpha_text, record in ordered_quantiles:
+        model = XGBRegressor()
+        model.load_model(root / record["path"])
+        remaining_quantile = np.asarray(model.predict(x), dtype=float)
+        quantile_columns.append(current_runs + np.maximum(remaining_quantile, 0.0))
+        del model
+        gc.collect()
+
+    raw_totals = np.column_stack(quantile_columns)
+    sorted_totals = np.sort(raw_totals, axis=1)
+    output = pd.DataFrame(
+        {
+            "current_runs": current_runs,
+            "point_prediction": point,
+        },
+        index=frame.index,
+    )
+    for column_index, (alpha_text, _record) in enumerate(ordered_quantiles):
+        alpha = float(alpha_text)
+        output[f"q{int(alpha * 100):02d}"] = sorted_totals[:, column_index]
+
+    return apply_interval_calibration(output, _calibration_from_manifest(manifest))
+
+
 def load_t20_portable_bundle(root: Path, *, verify: bool = True) -> T20ModelBundle:
-    """Load a previously verified portable T20 model package."""
+    """Load a portable T20 package into one in-memory bundle.
+
+    This is convenient for machines with sufficient memory. Prefer
+    ``predict_t20_portable_streaming`` on memory-constrained runners or services.
+    """
     if verify:
         manifest = verify_t20_portable_bundle(root)
     else:
@@ -181,17 +277,6 @@ def load_t20_portable_bundle(root: Path, *, verify: bool = True) -> T20ModelBund
         model.load_model(root / record["path"])
         quantile_models[float(alpha_text)] = model
 
-    calibration_data = manifest.get("calibration")
-    calibration = None
-    if calibration_data is not None:
-        calibration = IntervalCalibration(
-            offsets={
-                int(level): float(value)
-                for level, value in calibration_data["offsets"].items()
-            },
-            calibration_rows=int(calibration_data["calibration_rows"]),
-        )
-
     return T20ModelBundle(
         version=str(manifest["model_version"]),
         features=list(manifest["features"]),
@@ -201,7 +286,7 @@ def load_t20_portable_bundle(root: Path, *, verify: bool = True) -> T20ModelBund
             for stage, weights in manifest["ensemble_weights"].items()
         },
         quantile_models=quantile_models,
-        calibration=calibration,
+        calibration=_calibration_from_manifest(manifest),
         context_store=None,
         player_context_store=None,
         target_name=str(manifest.get("target_name", "remaining_runs")),

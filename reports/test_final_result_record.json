@@ -1,0 +1,78 @@
+{
+  "protocol": "test-final-result-record-v1",
+  "status": "complete",
+  "holdout_spent": true,
+  "post_final_tuning_prohibited": true,
+  "source": {
+    "dataset": "test",
+    "archive": "tests_json.zip",
+    "archive_sha256": "6be466e44c109f5e6cb73577ae078f81bdbec786240081512f0e6e33cd1004f2"
+  },
+  "workflow": {
+    "run_id": 34818175026,
+    "job_id": 103893380975,
+    "head_sha": "91d9a5497c96346ae32874a5aa003ce32e0bb6e7",
+    "conclusion": "success"
+  },
+  "evidence_artifact": {
+    "name": "test-final-one-shot-34818175026",
+    "artifact_id": 10336759166,
+    "size_bytes": 37118614,
+    "zip_sha256": "9be7391fd83bc8fddfc46cbc28cc40bcdc1bfde87b7ac27b31ab24ebbf3f4420"
+  },
+  "final_holdout": {
+    "date_start": "2024-08-21",
+    "date_end": "2026-08-27",
+    "source_matches": 91,
+    "eligible_feature_matches": 91,
+    "evaluation_rows": 325,
+    "checkpoint_rows": {
+      "after_20_overs": 91,
+      "after_40_overs": 87,
+      "after_60_overs": 70,
+      "after_80_overs": 46,
+      "after_100_overs": 31
+    }
+  },
+  "point_model": {
+    "family": "extra_trees",
+    "fit_partitions": ["train", "tuning"],
+    "fit_matches": 730,
+    "fit_rows": 3000,
+    "model_sha256": "30676acdb508186eca81cc645ba5a5d307018e68c17e0f1532bdc5923b9c2206"
+  },
+  "primary_metrics": {
+    "macro_checkpoint_mae": 64.21463026311343,
+    "macro_checkpoint_rmse": 81.06366486508331,
+    "overall_mae": 69.65421434934271,
+    "overall_rmse": 89.74195151720593,
+    "overall_r2": 0.5942669023134506
+  },
+  "checkpoint_metrics": {
+    "after_20_overs": {"mae": 92.1043439282923, "rmse": 114.51589077598551, "r2": 0.3767614547780097},
+    "after_40_overs": {"mae": 73.39496026753467, "rmse": 91.73245697295751, "r2": 0.5711633999984389},
+    "after_60_overs": {"mae": 58.56315948501228, "rmse": 73.87779841859361, "r2": 0.6755659989306391},
+    "after_80_overs": {"mae": 50.93402281058927, "rmse": 66.38016462370669, "r2": 0.5979741834105288},
+    "after_100_overs": {"mae": 46.07666482413865, "rmse": 58.8120135341732, "r2": 0.5563656768616712}
+  },
+  "interval_macro": {
+    "50": {"coverage": 0.48664530903637154, "mean_width": 103.10036322033224},
+    "80": {"coverage": 0.7394774785595504, "mean_width": 185.84789649307658},
+    "90": {"coverage": 0.8797421990883325, "mean_width": 245.2475281585786}
+  },
+  "terminal_reason_diagnostics": {
+    "all_out": {"matches": 77, "rows": 258, "mae": 64.70918327571778, "rmse": 83.49138314027483, "r2": 0.5312186512554806},
+    "declared": {"matches": 14, "rows": 67, "mae": 88.69627430449539, "rmse": 110.55872701935685, "r2": -1.173096240375795}
+  },
+  "governance": {
+    "final_results_are_reporting_only": true,
+    "model_selection_performed_on_final": false,
+    "hyperparameter_tuning_performed_on_final": false,
+    "feature_selection_performed_on_final": false,
+    "target_selection_performed_on_final": false,
+    "checkpoint_selection_performed_on_final": false,
+    "interval_method_selection_performed_on_final": false,
+    "post_final_repair_on_this_holdout_allowed": false,
+    "future_model_revision_requires_new_unseen_evaluation_data": true
+  }
+}

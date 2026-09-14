@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LOCK_PATH = ROOT / "config" / "accuracy_research_v2_lock.json"
 ODI_SPLIT_PATH = ROOT / "config" / "odi_split_lock.json"
+TEST_SPLIT_PATH = ROOT / "config" / "test_split_lock.json"
 TEST_FINAL_RECORD_PATH = ROOT / "reports" / "test_final_result_record.json"
 T20_FINAL_LOCK_PATH = ROOT / "config" / "t20_final_holdout_result_lock.json"
 
@@ -77,14 +78,23 @@ def verify() -> dict[str, object]:
     if legacy["ODI"]["legacy_source_end_date"] != odi["dataset_metadata"]["date_end"]:
         raise ValueError("ODI v2 source boundary does not match locked source end date")
 
+    test_split = _load(TEST_SPLIT_PATH)
     test_record = _load(TEST_FINAL_RECORD_PATH)
     if test_record.get("holdout_spent") is not True:
         raise ValueError("Test final holdout must remain spent")
+    if test_record.get("post_final_tuning_prohibited") is not True:
+        raise ValueError("Test post-final tuning prohibition changed")
+    test_source_end = test_split["dataset_metadata"]["latest_match_end_date"]
+    if legacy["TEST"]["legacy_source_end_date"] != test_source_end:
+        raise ValueError("Test v2 source boundary does not match locked source profile")
 
     t20_final = _load(T20_FINAL_LOCK_PATH)
-    t20_final_spec = t20_final.get("final_holdout", {})
-    t20_date_end = t20_final_spec.get("date_end")
-    if t20_date_end and legacy["T20"]["legacy_source_end_date"] != t20_date_end:
+    if t20_final["governance"]["post_holdout_model_selection_allowed"] is not False:
+        raise ValueError("T20 post-holdout model-selection prohibition changed")
+    if t20_final["governance"]["same_1142_match_holdout_may_be_reused_for_model_selection"] is not False:
+        raise ValueError("T20 spent holdout reuse prohibition changed")
+    t20_date_end = t20_final["dataset"]["date_end"]
+    if legacy["T20"]["legacy_source_end_date"] != t20_date_end:
         raise ValueError("T20 v2 source boundary does not match locked final evidence")
 
     prohibited = lock["prohibited"]

@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from cricket_predictor.domain.formats import CricketFormat, limited_overs_balls_remaining
 
@@ -10,6 +10,8 @@ TEST_VALIDATED_CHECKPOINT_BALLS = (120, 240, 360, 480, 600)
 
 
 class T20LiveState(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     format: CricketFormat = CricketFormat.T20
     runs: int = Field(ge=0)
     wickets: int = Field(ge=0, le=10)
@@ -67,6 +69,8 @@ class T20PredictionRequest(T20LiveState):
 class ODILiveState(BaseModel):
     """Live first-innings ODI state for the validated research feature contract."""
 
+    model_config = ConfigDict(extra="forbid")
+
     format: CricketFormat = CricketFormat.ODI
     runs: int = Field(ge=0)
     wickets: int = Field(ge=0, le=10)
@@ -123,6 +127,8 @@ class ODIPredictionRequest(ODILiveState):
 
 class TestPredictionRequest(BaseModel):
     """Test first-innings request restricted to the five validated checkpoints."""
+
+    model_config = ConfigDict(extra="forbid")
 
     format: CricketFormat = CricketFormat.TEST
     runs: int = Field(ge=0)

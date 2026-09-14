@@ -53,8 +53,15 @@
       "matches": 317,
       "date_start": "2024-12-10",
       "date_end": "2026-09-09",
-      "opened": false,
-      "model_predictions_generated": false
+      "opened": true,
+      "model_predictions_generated": true,
+      "consumed": true,
+      "eligible_evaluated_matches": 279,
+      "evaluation_workflow_run_id": 34811582488,
+      "evaluation_artifact_id": 10334164800,
+      "evaluation_artifact_digest": "sha256:9a7939011d3555578277d5363cd4e38eaa86b84d76cbf2f6e4674df8164a6128",
+      "evaluation_protocol": "odi-final-holdout-evaluation-v1",
+      "final_gate_passed": true
     }
   },
   "initial_model_scope": {
@@ -67,6 +74,8 @@
     "final_holdout_may_be_used_for_model_selection": false,
     "final_holdout_may_be_opened_before_preregistration": false,
     "same_day_history_allowed": false,
-    "future_history_allowed": false
+    "future_history_allowed": false,
+    "final_holdout_is_consumed": true,
+    "final_holdout_may_be_reused_as_fresh_final_evidence": false
   }
 }

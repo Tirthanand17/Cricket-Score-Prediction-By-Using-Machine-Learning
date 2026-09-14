@@ -8,7 +8,9 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import ValidationError
 
+from cricket_predictor.domain.formats import CricketFormat
 from cricket_predictor.domain.schemas import (
     InningsTotalPrediction,
     ODIInningsTotalPrediction,
@@ -16,6 +18,7 @@ from cricket_predictor.domain.schemas import (
     T20PredictionRequest,
     TestInningsTotalPrediction,
     TestPredictionRequest,
+    UnifiedPredictionRequest,
 )
 from cricket_predictor.features.odi_context_store import (
     ODIServingContextStore,
@@ -41,7 +44,7 @@ from cricket_predictor.service.test_predictor import predict_live_test
 
 app = FastAPI(
     title="Cricket Score Prediction API",
-    version="0.5.0",
+    version="0.6.0",
     description="Format-aware cricket innings score forecasting service.",
 )
 
@@ -411,3 +414,33 @@ def predict_test_total(request: TestPredictionRequest) -> TestInningsTotalPredic
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(exc),
         ) from exc
+
+
+@app.post(
+    "/v1/predict/innings-total",
+    response_model=(
+        InningsTotalPrediction | ODIInningsTotalPrediction | TestInningsTotalPrediction
+    ),
+    tags=["predictions"],
+)
+def predict_unified_innings_total(
+    request: UnifiedPredictionRequest,
+) -> InningsTotalPrediction | ODIInningsTotalPrediction | TestInningsTotalPrediction:
+    """Dispatch to the existing validated handler selected by cricket format."""
+    payload = request.format_payload()
+    try:
+        if request.format == CricketFormat.T20:
+            return predict_t20_total(T20PredictionRequest.model_validate(payload))
+        if request.format == CricketFormat.ODI:
+            return predict_odi_total(ODIPredictionRequest.model_validate(payload))
+        if request.format == CricketFormat.TEST:
+            return predict_test_total(TestPredictionRequest.model_validate(payload))
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+    raise HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        detail="unsupported cricket format",
+    )

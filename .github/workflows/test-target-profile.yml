@@ -23,6 +23,7 @@ jobs:
       SNAPSHOT_ID: test-target-${{ github.run_id }}
       RAW_ROOT: data/raw/cricsheet
       DATA_DIR: data/processed/test-target-${{ github.run_id }}
+      SOURCE_PROFILE_PATH: reports/test_source_profile_reproduced.json
       PROFILE_PATH: reports/test_target_profile.json
       SNAPSHOT_LOCK: config/cricsheet_test_snapshot_lock.json
       SPLIT_LOCK: config/test_split_lock.json
@@ -62,10 +63,17 @@ jobs:
             --output-dir "$DATA_DIR" \
             --match-types Test
 
+      - name: Reproduce label-blind source profile
+        run: |
+          python scripts/profile_test_dataset.py \
+            --data-dir "$DATA_DIR" \
+            --output "$SOURCE_PROFILE_PATH"
+
       - name: Verify locked source and split before target inspection
         run: |
           python scripts/verify_test_research_locks.py \
             --source-manifest "$RAW_ROOT/test/$SNAPSHOT_ID/source_manifest.json" \
+            --profile "$SOURCE_PROFILE_PATH" \
             --snapshot-lock "$SNAPSHOT_LOCK" \
             --split-lock "$SPLIT_LOCK"
 
@@ -129,6 +137,7 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           path: |
+            reports/test_source_profile_reproduced.json
             reports/test_target_profile.json
             data/raw/cricsheet/test/${{ env.SNAPSHOT_ID }}/source_manifest.json
             data/processed/test-target-${{ github.run_id }}/dataset_manifest.json

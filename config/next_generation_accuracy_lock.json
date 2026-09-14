@@ -1,0 +1,94 @@
+{
+  "protocol": "next-generation-accuracy-research-v1",
+  "status": "development_only",
+  "repository": "Tirthanand17/Cricket-Score-Prediction-By-Using-Machine-Learning",
+  "created_from_main_sha": "97766d9ea076ab827a5d7849909ca44f8dffac4e",
+  "purpose": "Improve cricket innings score prediction accuracy through leakage-safe research without reusing any consumed final holdout for model selection or tuning.",
+  "production_baseline_immutable": true,
+  "production_replacement_allowed_in_this_phase": false,
+  "generic_accuracy_claim_allowed": false,
+  "formats": {
+    "T20": {
+      "historical_development_end": "2025-08-02",
+      "spent_holdout_start": "2025-08-03",
+      "spent_holdout_end": "2026-09-09",
+      "locked_source_latest_date": "2026-09-09",
+      "fresh_data_eligible_after": "2026-09-09",
+      "primary_selection_metric": "mean_walk_forward_mae",
+      "secondary_selection_metrics": [
+        "worst_walk_forward_mae",
+        "mean_walk_forward_rmse"
+      ],
+      "research_scope": [
+        "existing leakage-safe feature families",
+        "new strict-before-match-date features",
+        "point-model candidates",
+        "stage-aware ensembles",
+        "recency weighting"
+      ]
+    },
+    "ODI": {
+      "historical_development_end": "2024-12-08",
+      "spent_holdout_start": "2024-12-10",
+      "spent_holdout_end": "2026-09-09",
+      "locked_source_latest_date": "2026-09-09",
+      "fresh_data_eligible_after": "2026-09-09",
+      "primary_selection_metric": "mean_walk_forward_checkpoint_mae",
+      "secondary_selection_metrics": [
+        "worst_walk_forward_checkpoint_mae",
+        "mean_walk_forward_rmse"
+      ],
+      "research_scope": [
+        "existing 31-feature contract as baseline",
+        "strict-before-match-date player and team context",
+        "point-model candidates",
+        "checkpoint-aware ensembles",
+        "recency weighting"
+      ]
+    },
+    "TEST": {
+      "historical_development_end": "2024-08-15",
+      "spent_holdout_start": "2024-08-21",
+      "spent_holdout_end": "2026-08-27",
+      "locked_source_latest_date": "2026-08-30",
+      "fresh_data_eligible_after": "2026-08-30",
+      "primary_selection_metric": "mean_walk_forward_macro_checkpoint_mae",
+      "secondary_selection_metrics": [
+        "worst_walk_forward_macro_checkpoint_mae",
+        "mean_walk_forward_macro_checkpoint_rmse"
+      ],
+      "research_scope": [
+        "existing 20-feature contract as baseline",
+        "strict-before-match-date team and venue context",
+        "point-model candidates",
+        "checkpoint-aware residual structure",
+        "match-balanced weighting"
+      ]
+    }
+  },
+  "governance": {
+    "old_final_holdout_reuse_for_selection_allowed": false,
+    "old_final_holdout_reuse_for_tuning_allowed": false,
+    "old_final_holdout_reuse_as_fresh_evidence_allowed": false,
+    "same_day_history_allowed": false,
+    "future_history_allowed": false,
+    "walk_forward_validation_required_for_candidate_selection": true,
+    "whole_match_splitting_required": true,
+    "same_date_grouping_required": true,
+    "fresh_future_final_holdout_must_be_locked_before_label_inspection": true,
+    "fresh_future_final_holdout_may_select_or_tune_model": false,
+    "production_model_may_change_before_new_final_evidence": false,
+    "frozen_public_release_must_remain_unchanged": true
+  },
+  "next_gate": {
+    "name": "development-benchmark",
+    "allowed_inputs": [
+      "historical rows at or before each format historical_development_end"
+    ],
+    "prohibited_inputs": [
+      "any row from a consumed final holdout",
+      "any fresh future final-holdout row after it is locked"
+    ],
+    "promotion_requirement": "A challenger must be frozen before a separately preregistered, future-only final holdout is opened."
+  }
+}

@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 NEXTGEN_LOCK = ROOT / "config" / "next_generation_accuracy_lock.json"
 BENCHMARK_LOCK = ROOT / "config" / "next_generation_odi_benchmark_lock.json"

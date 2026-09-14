@@ -8,10 +8,26 @@ def _lock() -> dict:
     return {
         "source": {"archive_sha256": "abc"},
         "splits": {
-            "train": {"matches": 2, "date_start": "2020-01-01", "date_end": "2020-01-02"},
-            "tuning": {"matches": 1, "date_start": "2020-01-03", "date_end": "2020-01-03"},
-            "calibration": {"matches": 1, "date_start": "2020-01-04", "date_end": "2020-01-04"},
-            "final_holdout": {"matches": 1, "date_start": "2020-01-05", "date_end": "2020-01-05"},
+            "train": {
+                "matches": 2,
+                "date_start": "2020-01-01",
+                "date_end": "2020-01-02",
+            },
+            "tuning": {
+                "matches": 1,
+                "date_start": "2020-01-03",
+                "date_end": "2020-01-03",
+            },
+            "calibration": {
+                "matches": 1,
+                "date_start": "2020-01-04",
+                "date_end": "2020-01-04",
+            },
+            "final_holdout": {
+                "matches": 1,
+                "date_start": "2020-01-05",
+                "date_end": "2020-01-05",
+            },
         },
     }
 
@@ -20,21 +36,46 @@ def _matches() -> pd.DataFrame:
     return pd.DataFrame(
         {
             "match_id": ["m1", "m2", "m3", "m4", "m5"],
-            "date": ["2020-01-01", "2020-01-02", "2020-01-03", "2020-01-04", "2020-01-05"],
+            "date": [
+                "2020-01-01",
+                "2020-01-02",
+                "2020-01-03",
+                "2020-01-04",
+                "2020-01-05",
+            ],
             "format": ["Test"] * 5,
         }
     )
 
 
+def _row(
+    match_id: str,
+    final_runs: int,
+    final_wickets: int,
+    legal_balls: int,
+    *,
+    declared: bool = False,
+) -> dict:
+    return {
+        "match_id": match_id,
+        "innings_no": 1,
+        "final_runs": final_runs,
+        "final_wickets": final_wickets,
+        "legal_balls": legal_balls,
+        "declared": declared,
+        "forfeited": False,
+    }
+
+
 def _innings(include_final: bool = False) -> pd.DataFrame:
     rows = [
-        {"match_id": "m1", "innings_no": 1, "final_runs": 250, "final_wickets": 10, "legal_balls": 480, "declared": False, "forfeited": False},
-        {"match_id": "m2", "innings_no": 1, "final_runs": 410, "final_wickets": 7, "legal_balls": 600, "declared": True, "forfeited": False},
-        {"match_id": "m3", "innings_no": 1, "final_runs": 300, "final_wickets": 8, "legal_balls": 420, "declared": False, "forfeited": False},
-        {"match_id": "m4", "innings_no": 1, "final_runs": 500, "final_wickets": 6, "legal_balls": 720, "declared": True, "forfeited": False},
+        _row("m1", 250, 10, 480),
+        _row("m2", 410, 7, 600, declared=True),
+        _row("m3", 300, 8, 420),
+        _row("m4", 500, 6, 720, declared=True),
     ]
     if include_final:
-        rows.append({"match_id": "m5", "innings_no": 1, "final_runs": 275, "final_wickets": 10, "legal_balls": 390, "declared": False, "forfeited": False})
+        rows.append(_row("m5", 275, 10, 390))
     return pd.DataFrame(rows)
 
 

@@ -1,0 +1,248 @@
+name: next-generation-odi-benchmark
+
+on:
+  push:
+    branches: [feature/next-generation-odi-benchmark]
+    paths:
+      - "config/RUN_NEXT_GENERATION_ODI_BENCHMARK.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: next-generation-odi-benchmark
+  cancel-in-progress: true
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      PYTHONUNBUFFERED: "1"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+      SNAPSHOT_ID: nextgen-odi-${{ github.run_id }}
+      RAW_ROOT: data/raw/cricsheet
+      DATA_DIR: data/processed/nextgen-odi-${{ github.run_id }}
+      FEATURE_DIR: data/features/nextgen-odi-${{ github.run_id }}
+      PROFILE_PATH: reports/next_generation_odi_source_profile.json
+      REPORT_PATH: reports/next_generation_odi_benchmark.json
+      SNAPSHOT_LOCK: config/cricsheet_odi_snapshot_lock.json
+      SPLIT_LOCK: config/odi_split_lock.json
+      NEXTGEN_LOCK: config/next_generation_accuracy_lock.json
+      BENCHMARK_LOCK: config/next_generation_odi_benchmark_lock.json
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          python -m pip check
+
+      - name: Verify preregistration and code
+        run: |
+          ruff check \
+            src/cricket_predictor/features/odi.py \
+            src/cricket_predictor/features/odi_player_history.py \
+            src/cricket_predictor/modeling/odi.py \
+            src/cricket_predictor/modeling/odi_evaluate.py \
+            src/cricket_predictor/modeling/walk_forward.py \
+            scripts/build_nextgen_odi_development_features.py \
+            scripts/benchmark_nextgen_odi_walk_forward.py \
+            scripts/verify_next_generation_accuracy_lock.py \
+            scripts/verify_next_generation_odi_benchmark_lock.py \
+            tests/unit/test_walk_forward.py \
+            tests/unit/test_next_generation_accuracy_lock.py \
+            tests/unit/test_next_generation_odi_benchmark_lock.py
+          python scripts/verify_next_generation_accuracy_lock.py
+          python scripts/verify_next_generation_odi_benchmark_lock.py
+          pytest -q \
+            tests/unit/test_walk_forward.py \
+            tests/unit/test_next_generation_accuracy_lock.py \
+            tests/unit/test_next_generation_odi_benchmark_lock.py \
+            tests/unit/test_odi_features.py \
+            tests/unit/test_odi_history_features.py \
+            tests/unit/test_odi_evaluate.py \
+            tests/unit/test_odi_modeling.py
+
+      - name: Materialize exact locked ODI source
+        run: |
+          python scripts/download_cricsheet.py \
+            --dataset odi \
+            --output-root "$RAW_ROOT" \
+            --snapshot-id "$SNAPSHOT_ID" \
+            --lock-file "$SNAPSHOT_LOCK" \
+            --extract
+
+      - name: Build exact normalized ODI dataset
+        run: |
+          python scripts/build_dataset.py \
+            --extracted-dir "$RAW_ROOT/odi/$SNAPSHOT_ID/extracted" \
+            --output-dir "$DATA_DIR" \
+            --match-types ODI
+
+      - name: Reproduce locked ODI source profile
+        run: |
+          python scripts/profile_odi_dataset.py \
+            --data-dir "$DATA_DIR" \
+            --output "$PROFILE_PATH"
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          def load(path):
+              return json.loads(Path(path).read_text(encoding="utf-8"))
+
+          source = load(
+              Path(os.environ["RAW_ROOT"])
+              / "odi"
+              / os.environ["SNAPSHOT_ID"]
+              / "source_manifest.json"
+          )
+          snapshot = load(os.environ["SNAPSHOT_LOCK"])
+          split = load(os.environ["SPLIT_LOCK"])
+          profile = load(os.environ["PROFILE_PATH"])
+          expected_sha = snapshot["sha256"]
+          if source["sha256"] != expected_sha or source["sha256_locked"] is not True:
+              raise SystemExit("locked ODI source digest verification failed")
+          if split["source"]["archive_sha256"] != expected_sha:
+              raise SystemExit("ODI split/source digest mismatch")
+          expected = split["dataset_metadata"]
+          for key in (
+              "matches",
+              "date_start",
+              "date_end",
+              "standard_50_over_matches",
+              "reduced_overs_matches",
+              "missing_scheduled_overs",
+          ):
+              if profile[key] != expected[key]:
+                  raise SystemExit(
+                      f"ODI source profile drift for {key}: "
+                      f"expected={expected[key]!r} observed={profile[key]!r}"
+                  )
+          print("nextgen_odi_source_lock=passed")
+          PY
+
+      - name: Build historical development features only
+        run: |
+          python scripts/build_nextgen_odi_development_features.py \
+            --data-dir "$DATA_DIR" \
+            --nextgen-lock "$NEXTGEN_LOCK" \
+            --output-dir "$FEATURE_DIR"
+
+      - name: Run preregistered walk-forward benchmark
+        run: |
+          python scripts/benchmark_nextgen_odi_walk_forward.py \
+            --feature-dir "$FEATURE_DIR" \
+            --nextgen-lock "$NEXTGEN_LOCK" \
+            --benchmark-lock "$BENCHMARK_LOCK" \
+            --output "$REPORT_PATH"
+
+      - name: Verify benchmark result governance
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(Path(os.environ["REPORT_PATH"]).read_text(encoding="utf-8"))
+          if report["evidence_status"] != "development_only_not_final":
+              raise SystemExit("ODI next-generation result is not development-only")
+          if report["spent_final_holdout_used"] is not False:
+              raise SystemExit("spent ODI final holdout was used")
+          if report["fresh_future_holdout_used"] is not False:
+              raise SystemExit("fresh future ODI holdout was unexpectedly used")
+          if report["production_replacement_authorized"] is not False:
+              raise SystemExit("development benchmark authorized production replacement")
+          if report["generic_accuracy_claim_allowed"] is not False:
+              raise SystemExit("generic ODI accuracy claim was enabled")
+          if report["fresh_future_holdout_required_before_accuracy_claim"] is not True:
+              raise SystemExit("fresh future evidence requirement is missing")
+          if report["candidate_count"] != 9:
+              raise SystemExit("ODI candidate count differs from preregistration")
+          if report["walk_forward_fold_count"] < 3:
+              raise SystemExit("too few ODI walk-forward folds")
+          names = {item["candidate"] for item in report["ranking"]}
+          if report["selected_development_candidate"] not in names:
+              raise SystemExit("selected ODI development candidate missing from ranking")
+          print("nextgen_odi_benchmark_governance=passed")
+          print(f"folds={report['walk_forward_fold_count']}")
+          print(f"selected={report['selected_development_candidate']}")
+          print(
+              "mean_checkpoint_mae_improvement="
+              f"{report['absolute_mean_checkpoint_mae_improvement']:.6f}"
+          )
+          PY
+
+      - name: Write benchmark summary
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(Path(os.environ["REPORT_PATH"]).read_text(encoding="utf-8"))
+          lines = [
+              "# Next-generation ODI development benchmark",
+              "",
+              "Development-only evidence. The consumed ODI final holdout was not used.",
+              "",
+              f"- Walk-forward folds: {report['walk_forward_fold_count']}",
+              f"- Candidates: {report['candidate_count']}",
+              f"- Incumbent: {report['incumbent_candidate']}",
+              f"- Selected development candidate: {report['selected_development_candidate']}",
+              (
+                  "- Incumbent mean checkpoint MAE: "
+                  f"{report['incumbent_mean_checkpoint_mae']:.4f}"
+              ),
+              (
+                  "- Selected mean checkpoint MAE: "
+                  f"{report['selected_mean_checkpoint_mae']:.4f}"
+              ),
+              (
+                  "- Development MAE improvement: "
+                  f"{report['absolute_mean_checkpoint_mae_improvement']:.4f} runs "
+                  f"({report['relative_mean_checkpoint_mae_improvement']:.2%})"
+              ),
+              "- Fresh future holdout still required before any final accuracy claim.",
+              "",
+              "## Ranking",
+          ]
+          for item in report["ranking"]:
+              lines.append(
+                  f"- {item['candidate']}: mean checkpoint MAE "
+                  f"{item['mean_primary']:.4f}; worst fold {item['worst_primary']:.4f}; "
+                  f"mean RMSE {item['mean_secondary']:.4f}"
+              )
+          Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text("\n".join(lines), encoding="utf-8")
+          PY
+
+      - name: Preserve next-generation ODI development evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: next-generation-odi-benchmark-${{ github.run_id }}
+          retention-days: 90
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            reports/next_generation_odi_benchmark.json
+            reports/next_generation_odi_source_profile.json
+            data/features/nextgen-odi-${{ github.run_id }}/feature_manifest.json
+            data/raw/cricsheet/odi/${{ env.SNAPSHOT_ID }}/source_manifest.json
+            data/processed/nextgen-odi-${{ github.run_id }}/dataset_manifest.json
+            config/next_generation_accuracy_lock.json
+            config/next_generation_odi_benchmark_lock.json
+            config/cricsheet_odi_snapshot_lock.json
+            config/odi_split_lock.json

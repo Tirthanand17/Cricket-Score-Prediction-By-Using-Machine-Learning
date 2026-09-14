@@ -45,7 +45,7 @@ from cricket_predictor.service.test_predictor import predict_live_test
 
 app = FastAPI(
     title="Cricket Score Prediction API",
-    version="0.6.0",
+    version="0.7.0",
     description="Format-aware cricket innings score forecasting service.",
 )
 
@@ -453,3 +453,8 @@ def predict_unified_innings_total(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         detail="unsupported cricket format",
     )
+
+
+from backend.app.live_evaluation import router as live_evaluation_router
+
+app.include_router(live_evaluation_router)

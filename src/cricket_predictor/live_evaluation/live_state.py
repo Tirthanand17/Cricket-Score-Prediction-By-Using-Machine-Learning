@@ -1,0 +1,182 @@
+"""Convert normalized live ball-by-ball observations into model request state."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
+
+from cricket_predictor.domain.formats import CricketFormat
+from cricket_predictor.domain.schemas import UnifiedPredictionRequest
+
+
+class NormalizedLiveDelivery(BaseModel):
+    """One chronological provider delivery normalized to model-independent fields."""
+
+    sequence: int = Field(ge=1)
+    runs_total: int = Field(ge=0, le=20)
+    runs_batter: int = Field(ge=0, le=12)
+    is_legal: bool
+    wickets: int = Field(default=0, ge=0, le=2)
+
+
+class NormalizedLiveInningsSnapshot(BaseModel):
+    """Provider-neutral live first-innings snapshot captured at a legal-ball endpoint."""
+
+    provider: str = Field(min_length=1, max_length=64)
+    provider_fixture_id: str = Field(min_length=1, max_length=128)
+    format: CricketFormat
+    match_date: date
+    batting_team: str = Field(min_length=1, max_length=100)
+    bowling_team: str = Field(min_length=1, max_length=100)
+    venue: str | None = Field(default=None, max_length=200)
+    scheduled_overs: int | None = Field(default=None, ge=1, le=50)
+    balls_per_over: int = Field(default=6, ge=1, le=12)
+    deliveries: list[NormalizedLiveDelivery] = Field(min_length=1)
+    batter_id: str | None = Field(default=None, min_length=1, max_length=100)
+    non_striker_id: str | None = Field(default=None, min_length=1, max_length=100)
+    bowler_id: str | None = Field(default=None, min_length=1, max_length=100)
+    batter_name: str | None = Field(default=None, min_length=1, max_length=150)
+    non_striker_name: str | None = Field(default=None, min_length=1, max_length=150)
+    bowler_name: str | None = Field(default=None, min_length=1, max_length=150)
+    provider_identity_status: Literal[
+        "model_native_ids",
+        "name_resolved",
+        "cold_start",
+        "not_applicable",
+    ] = "not_applicable"
+
+    @model_validator(mode="after")
+    def validate_snapshot(self) -> "NormalizedLiveInningsSnapshot":
+        sequences = [item.sequence for item in self.deliveries]
+        if sequences != sorted(sequences) or len(sequences) != len(set(sequences)):
+            raise ValueError("deliveries must have unique ascending sequence values")
+        if not self.deliveries[-1].is_legal:
+            raise ValueError(
+                "live snapshots must end immediately after a legal delivery so the "
+                "state matches historical feature checkpoints"
+            )
+        if self.format == CricketFormat.T20 and self.scheduled_overs is None:
+            self.scheduled_overs = 20
+        if self.format == CricketFormat.ODI and self.scheduled_overs is None:
+            self.scheduled_overs = 50
+        if self.format == CricketFormat.TEST and self.scheduled_overs is not None:
+            raise ValueError("Test live snapshots do not use scheduled_overs")
+        return self
+
+
+def _legal_endpoints(
+    deliveries: list[NormalizedLiveDelivery],
+) -> tuple[list[int], list[int], list[NormalizedLiveDelivery]]:
+    cumulative_runs = 0
+    cumulative_wickets = 0
+    run_endpoints: list[int] = []
+    wicket_endpoints: list[int] = []
+    legal: list[NormalizedLiveDelivery] = []
+    for delivery in deliveries:
+        cumulative_runs += delivery.runs_total
+        cumulative_wickets += delivery.wickets
+        if delivery.is_legal:
+            legal.append(delivery)
+            run_endpoints.append(cumulative_runs)
+            wicket_endpoints.append(cumulative_wickets)
+    return run_endpoints, wicket_endpoints, legal
+
+
+def _delta(endpoint_values: list[int], window: int) -> int:
+    current = endpoint_values[-1]
+    if len(endpoint_values) <= window:
+        return current
+    return current - endpoint_values[-(window + 1)]
+
+
+def _rate(legal: list[NormalizedLiveDelivery], window: int, *, kind: str) -> float:
+    selected = legal[-window:]
+    if not selected:
+        raise ValueError("at least one legal delivery is required")
+    if kind == "dot":
+        hits = sum(delivery.runs_total == 0 for delivery in selected)
+    elif kind == "boundary":
+        hits = sum(delivery.runs_batter >= 4 for delivery in selected)
+    else:
+        raise ValueError(f"unsupported rate kind: {kind}")
+    return hits / len(selected)
+
+
+def build_unified_prediction_request(
+    snapshot: NormalizedLiveInningsSnapshot,
+) -> UnifiedPredictionRequest:
+    """Derive the exact observed state fields used by the frozen serving contracts."""
+    run_endpoints, wicket_endpoints, legal = _legal_endpoints(snapshot.deliveries)
+    if not legal:
+        raise ValueError("live prediction requires at least one legal delivery")
+
+    current_runs = run_endpoints[-1]
+    current_wickets = wicket_endpoints[-1]
+    legal_balls = len(legal)
+    common: dict[str, object] = {
+        "runs": current_runs,
+        "wickets": current_wickets,
+        "legal_balls": legal_balls,
+        "balls_per_over": snapshot.balls_per_over,
+        "batting_team": snapshot.batting_team,
+        "bowling_team": snapshot.bowling_team,
+        "venue": snapshot.venue,
+        "match_date": snapshot.match_date.isoformat(),
+    }
+
+    if snapshot.format == CricketFormat.T20:
+        state = {
+            **common,
+            "scheduled_overs": snapshot.scheduled_overs,
+            "runs_last_6": _delta(run_endpoints, 6),
+            "runs_last_12": _delta(run_endpoints, 12),
+            "runs_last_18": _delta(run_endpoints, 18),
+            "wickets_last_12": _delta(wicket_endpoints, 12),
+            "dot_rate_last_12": _rate(legal, 12, kind="dot"),
+            "boundary_rate_last_12": _rate(legal, 12, kind="boundary"),
+            "batter_id": snapshot.batter_id,
+            "non_striker_id": snapshot.non_striker_id,
+            "bowler_id": snapshot.bowler_id,
+        }
+        return UnifiedPredictionRequest(format=CricketFormat.T20, state=state)
+
+    if snapshot.format == CricketFormat.ODI:
+        state = {
+            **common,
+            "scheduled_overs": snapshot.scheduled_overs,
+            "runs_last_12": _delta(run_endpoints, 12),
+            "runs_last_30": _delta(run_endpoints, 30),
+            "runs_last_60": _delta(run_endpoints, 60),
+            "wickets_last_30": _delta(wicket_endpoints, 30),
+            "dot_rate_last_30": _rate(legal, 30, kind="dot"),
+            "boundary_rate_last_30": _rate(legal, 30, kind="boundary"),
+            "batter_id": snapshot.batter_id,
+            "batter_name": snapshot.batter_name,
+            "non_striker_id": snapshot.non_striker_id,
+            "non_striker_name": snapshot.non_striker_name,
+            "bowler_id": snapshot.bowler_id,
+            "bowler_name": snapshot.bowler_name,
+        }
+        return UnifiedPredictionRequest(format=CricketFormat.ODI, state=state)
+
+    state = {
+        **common,
+        "runs_last_12": _delta(run_endpoints, 12),
+        "runs_last_30": _delta(run_endpoints, 30),
+        "runs_last_60": _delta(run_endpoints, 60),
+        "wickets_last_30": _delta(wicket_endpoints, 30),
+        "wickets_last_60": _delta(wicket_endpoints, 60),
+        "dot_rate_last_30": _rate(legal, 30, kind="dot"),
+        "boundary_rate_last_30": _rate(legal, 30, kind="boundary"),
+    }
+    return UnifiedPredictionRequest(format=CricketFormat.TEST, state=state)
+
+
+def default_checkpoint_label(snapshot: NormalizedLiveInningsSnapshot) -> str:
+    legal_balls = sum(delivery.is_legal for delivery in snapshot.deliveries)
+    if legal_balls % snapshot.balls_per_over == 0:
+        overs = legal_balls // snapshot.balls_per_over
+        return f"after_{overs}_overs"
+    return f"after_{legal_balls}_legal_balls"

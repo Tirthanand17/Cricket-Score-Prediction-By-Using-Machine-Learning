@@ -17,7 +17,7 @@ from cricket_predictor.modeling.test_serving import (
     TestModelBundle,
     calibrated_test_intervals,
     predict_test_bundle,
-    test_checkpoint_label,
+    validated_test_checkpoint_label,
 )
 from cricket_predictor.service.predictor import PredictionInputError
 
@@ -36,7 +36,7 @@ def build_live_test_feature_frame(
             f"request match_date is {request_date}"
         )
 
-    checkpoint = test_checkpoint_label(request.legal_balls)
+    checkpoint = validated_test_checkpoint_label(request.legal_balls)
     if checkpoint is None:
         raise PredictionInputError("Test prediction requires an exact validated checkpoint")
     checkpoint_code_by_label = {

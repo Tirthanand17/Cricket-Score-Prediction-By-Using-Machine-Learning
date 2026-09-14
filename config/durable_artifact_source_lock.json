@@ -7,7 +7,7 @@
     "title": "Frozen production model artifacts · 2026-09-14 v1",
     "mode": "draft_only",
     "max_asset_bytes": 1900000000,
-    "publication_confirmation": "PUBLISH-PRODUCTION-MODELS",
+    "publication_confirmation": "CREATE-DRAFT-PRODUCTION-MODELS",
     "automatic_publication_allowed": false
   },
   "formats": {

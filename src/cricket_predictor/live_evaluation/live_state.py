@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -48,7 +48,7 @@ class NormalizedLiveInningsSnapshot(BaseModel):
     ] = "not_applicable"
 
     @model_validator(mode="after")
-    def validate_snapshot(self) -> "NormalizedLiveInningsSnapshot":
+    def validate_snapshot(self) -> NormalizedLiveInningsSnapshot:
         sequences = [item.sequence for item in self.deliveries]
         if sequences != sorted(sequences) or len(sequences) != len(set(sequences)):
             raise ValueError("deliveries must have unique ascending sequence values")
@@ -64,6 +64,15 @@ class NormalizedLiveInningsSnapshot(BaseModel):
         if self.format == CricketFormat.TEST and self.scheduled_overs is not None:
             raise ValueError("Test live snapshots do not use scheduled_overs")
         return self
+
+
+class NormalizedLiveCaptureRequest(BaseModel):
+    """One provider-neutral live snapshot plus optional raw provider evidence."""
+
+    snapshot: NormalizedLiveInningsSnapshot
+    checkpoint_label: str | None = Field(default=None, min_length=1, max_length=64)
+    raw_provider_snapshot: dict[str, Any] | None = None
+    notes: str | None = Field(default=None, max_length=1000)
 
 
 def _legal_endpoints(

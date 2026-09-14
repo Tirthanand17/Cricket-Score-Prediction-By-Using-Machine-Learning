@@ -13,6 +13,11 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
 
+from cricket_predictor.live_evaluation.live_state import (
+    NormalizedLiveCaptureRequest,
+    build_unified_prediction_request,
+    default_checkpoint_label,
+)
 from cricket_predictor.live_evaluation.schemas import (
     LiveEvaluationCaptureRequest,
     LiveEvaluationOutcomeRequest,
@@ -36,14 +41,10 @@ def _public_record(row: dict[str, object]) -> LiveEvaluationRecord:
     return LiveEvaluationRecord.model_validate(payload)
 
 
-@router.post(
-    "/capture",
-    response_model=LiveEvaluationRecord,
-    status_code=status.HTTP_201_CREATED,
-)
-def capture_live_prediction(request: LiveEvaluationCaptureRequest) -> LiveEvaluationRecord:
-    """Run and immutably capture one genuinely prospective prediction."""
-    # Lazy import avoids a module cycle while reusing the exact unified production handler.
+def _capture(
+    request: LiveEvaluationCaptureRequest,
+) -> LiveEvaluationRecord:
+    # Lazy import avoids a module cycle while reusing the exact production handler.
     from backend.app.main import predict_unified_innings_total
 
     prediction = predict_unified_innings_total(request.prediction_request)
@@ -67,6 +68,47 @@ def capture_live_prediction(request: LiveEvaluationCaptureRequest) -> LiveEvalua
             detail=str(exc),
         ) from exc
     return _public_record(row)
+
+
+@router.post(
+    "/capture",
+    response_model=LiveEvaluationRecord,
+    status_code=status.HTTP_201_CREATED,
+)
+def capture_live_prediction(request: LiveEvaluationCaptureRequest) -> LiveEvaluationRecord:
+    """Run and immutably capture one genuinely prospective prediction."""
+    return _capture(request)
+
+
+@router.post(
+    "/capture-normalized",
+    response_model=LiveEvaluationRecord,
+    status_code=status.HTTP_201_CREATED,
+)
+def capture_normalized_live_prediction(
+    request: NormalizedLiveCaptureRequest,
+) -> LiveEvaluationRecord:
+    """Derive model inputs from chronological deliveries, then capture prediction."""
+    try:
+        prediction_request = build_unified_prediction_request(request.snapshot)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+
+    checkpoint = request.checkpoint_label or default_checkpoint_label(request.snapshot)
+    evidence = request.raw_provider_snapshot or request.snapshot.model_dump(mode="json")
+    capture_request = LiveEvaluationCaptureRequest(
+        provider=request.snapshot.provider,
+        provider_fixture_id=request.snapshot.provider_fixture_id,
+        checkpoint_label=checkpoint,
+        prediction_request=prediction_request,
+        raw_live_snapshot=evidence,
+        provider_identity_status=request.snapshot.provider_identity_status,
+        notes=request.notes,
+    )
+    return _capture(capture_request)
 
 
 @router.post("/{record_id}/resolve", response_model=LiveEvaluationRecord)

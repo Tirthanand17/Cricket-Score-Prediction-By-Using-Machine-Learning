@@ -30,6 +30,7 @@ from cricket_predictor.features.test_context_store import (
     load_test_serving_context_store,
 )
 from cricket_predictor.modeling.odi_serving import ODIModelBundle, load_odi_bundle
+from cricket_predictor.modeling.portable import load_t20_portable_serving_bundle
 from cricket_predictor.modeling.t20 import T20ModelBundle, load_t20_bundle
 from cricket_predictor.modeling.test_serving import TestModelBundle, load_test_bundle
 from cricket_predictor.service.model_registry import production_model_registry
@@ -64,9 +65,17 @@ def load_configured_t20_model() -> T20ModelBundle:
     if not configured:
         raise RuntimeError("T20_MODEL_PATH is not configured")
     model_path = Path(configured)
-    if not model_path.is_file():
-        raise RuntimeError(f"configured T20 model does not exist: {model_path}")
-    bundle = load_t20_bundle(model_path)
+    try:
+        if model_path.is_dir():
+            bundle = load_t20_portable_serving_bundle(model_path)
+        elif model_path.is_file():
+            bundle = load_t20_bundle(model_path)
+        else:
+            raise RuntimeError(f"configured T20 model does not exist: {model_path}")
+    except RuntimeError:
+        raise
+    except (OSError, TypeError, ValueError) as exc:
+        raise RuntimeError("failed to load configured T20 model") from exc
 
     if model_requires_historical_context(bundle) and bundle.context_store is None:
         raise RuntimeError("configured T20 model has no serving historical context store")

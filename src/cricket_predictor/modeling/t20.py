@@ -43,6 +43,7 @@ class T20ModelBundle:
     context_store: T20HistoricalContextStore | None = None
     player_context_store: T20PlayerContextStore | None = None
     target_name: str = "remaining_runs"
+    portable_root: Path | None = None
 
 
 def train_t20_models(

@@ -108,10 +108,14 @@ jobs:
               raise SystemExit("hidden final-test match count drifted")
           if "final holdout not predicted" not in report["scope"]:
               raise SystemExit("recalibration workflow exposed final holdout")
-          if parity["parity"] is not True:
+          if parity["parity"] != "passed":
               raise SystemExit("walk-forward parity did not pass")
           if float(parity["max_absolute_feature_delta"]) != 0.0:
               raise SystemExit("training-serving player feature parity is not exact")
+          if parity["final_holdout_predictions_generated"] is not False:
+              raise SystemExit("parity workflow generated final-holdout predictions")
+          if parity["final_holdout_metrics_generated"] is not False:
+              raise SystemExit("parity workflow generated final-holdout metrics")
           print("hidden_final_holdout_predictions=0")
           print("walk_forward_max_feature_delta=0.0")
           PY
@@ -224,8 +228,10 @@ jobs:
               raise SystemExit("date-scoped serving context must remain external")
           if report["hidden_test_matches"] != 1142:
               raise SystemExit("hidden final-test count drifted")
-          if parity["parity"] is not True or float(parity["max_absolute_feature_delta"]) != 0.0:
+          if parity["parity"] != "passed" or float(parity["max_absolute_feature_delta"]) != 0.0:
               raise SystemExit("walk-forward parity evidence failed")
+          if parity["final_holdout_predictions_generated"] is not False:
+              raise SystemExit("final holdout was exposed during parity validation")
           print(f"verified_model_version={bundle.version}")
           print(f"verified_feature_count={len(bundle.features)}")
           print("final_holdout_opened=false")

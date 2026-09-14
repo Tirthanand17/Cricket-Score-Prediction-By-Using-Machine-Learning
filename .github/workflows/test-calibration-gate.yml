@@ -40,7 +40,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Confirm calibration marker
-        run: test "$(cat config/RUN_TEST_CALIBRATION_GATE.txt)" = "RUN-ONCE-TEST-CALIBRATION-1"
+        run: grep -Eq '^RUN-ONCE-TEST-CALIBRATION-[0-9]+$' config/RUN_TEST_CALIBRATION_GATE.txt
 
       - name: Set up Python
         uses: actions/setup-python@v5

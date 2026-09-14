@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import ValidationError
 
+from backend.app.live_evaluation import router as live_evaluation_router
 from cricket_predictor.domain.formats import CricketFormat
 from cricket_predictor.domain.schemas import (
     InningsTotalPrediction,
@@ -57,6 +58,7 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )
+app.include_router(live_evaluation_router)
 
 
 @lru_cache(maxsize=1)
@@ -453,8 +455,3 @@ def predict_unified_innings_total(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         detail="unsupported cricket format",
     )
-
-
-from backend.app.live_evaluation import router as live_evaluation_router
-
-app.include_router(live_evaluation_router)

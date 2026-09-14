@@ -7,6 +7,7 @@ on:
       - "src/cricket_predictor/modeling/portable.py"
       - "tests/unit/test_portable_model.py"
       - "scripts/evaluate_t20_final_holdout_once.py"
+      - "scripts/validate_t20_portable_streaming.py"
       - ".github/workflows/t20_final_preflight.yml"
 
 concurrency:
@@ -34,7 +35,8 @@ jobs:
           ruff check \
             src/cricket_predictor/modeling/portable.py \
             tests/unit/test_portable_model.py \
-            scripts/evaluate_t20_final_holdout_once.py
+            scripts/evaluate_t20_final_holdout_once.py \
+            scripts/validate_t20_portable_streaming.py
 
       - name: Verify portable streaming and walk-forward contracts
         run: |

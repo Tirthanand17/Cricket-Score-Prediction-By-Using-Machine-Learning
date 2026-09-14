@@ -1,0 +1,84 @@
+{
+  "protocol": "production-model-registry-v1",
+  "default_serving_enabled": false,
+  "formats": {
+    "T20": {
+      "research_status": "serving_parity_passed_with_preregistered_target_misses",
+      "serving_enabled": false,
+      "feature_count": 32,
+      "request_contract": "T20PredictionRequest",
+      "validated_checkpoints": [36, 60, 90, 108],
+      "model": {
+        "version": "t20-player-live-frozen-20260914T041655Z",
+        "portable_format_version": 2,
+        "portable_manifest_sha256": "fe94e360793e85c6216cdc4191061f8ba27448a896108214a23ecf64e1a28c64"
+      },
+      "evidence": {
+        "workflow_run_id": 34806102601,
+        "artifact_id": 10333128927,
+        "artifact_name": "t20-final-holdout-34806102601",
+        "artifact_digest": "sha256:993247becc28fc8513471701ba17b61b75214dd0472e3784a2f3820aad31958c"
+      },
+      "final_holdout_spent": true,
+      "generic_accuracy_claim_allowed": false,
+      "deployment_blockers": [
+        "promote the frozen portable model and date-scoped context into durable production storage",
+        "explicitly accept or mitigate the two missed preregistered checkpoint targets without reusing the spent holdout"
+      ]
+    },
+    "ODI": {
+      "research_status": "final_gate_passed",
+      "serving_enabled": false,
+      "feature_count": 31,
+      "request_contract": "ODIPredictionRequest",
+      "validated_checkpoints": [60, 120, 180, 240, 270],
+      "model": {
+        "family": "extra_trees",
+        "feature_contract": "baseline_plus_player_priors"
+      },
+      "evidence": {
+        "workflow_run_id": 34811582488,
+        "artifact_id": 10334164800,
+        "artifact_name": "odi-final-holdout-34811582488",
+        "artifact_digest": "sha256:9a7939011d3555578277d5363cd4e38eaa86b84d76cbf2f6e4674df8164a6128"
+      },
+      "final_holdout_spent": true,
+      "generic_accuracy_claim_allowed": false,
+      "deployment_blockers": [
+        "promote the frozen point model, conformal corrections, historical priors, and player context into a durable serving bundle",
+        "prove live feature parity for the frozen 31-feature contract before enabling traffic"
+      ]
+    },
+    "TEST": {
+      "research_status": "final_evaluation_complete_reporting_only",
+      "serving_enabled": false,
+      "feature_count": 20,
+      "request_contract": "TestPredictionRequest",
+      "validated_checkpoints": [120, 240, 360, 480, 600],
+      "model": {
+        "family": "extra_trees",
+        "model_sha256": "30676acdb508186eca81cc645ba5a5d307018e68c17e0f1532bdc5923b9c2206"
+      },
+      "evidence": {
+        "workflow_run_id": 34818175026,
+        "job_id": 103893380975,
+        "artifact_id": 10336759166,
+        "artifact_name": "test-final-one-shot-34818175026",
+        "artifact_digest": "sha256:9be7391fd83bc8fddfc46cbc28cc40bcdc1bfde87b7ac27b31ab24ebbf3f4420"
+      },
+      "final_holdout_spent": true,
+      "generic_accuracy_claim_allowed": false,
+      "deployment_blockers": [
+        "promote the frozen Extra Trees model and checkpoint-specific conformal corrections into durable production storage",
+        "build and parity-test strict-prior-date Test historical context for live serving",
+        "document declared-innings weakness in product-facing model limitations"
+      ]
+    }
+  },
+  "governance": {
+    "spent_holdouts_may_not_enable_or_select_models": true,
+    "serving_must_fail_closed_when_blockers_exist": true,
+    "artifact_provenance_must_match_final_evidence": true,
+    "future_model_changes_require_new_unseen_evaluation_data": true
+  }
+}

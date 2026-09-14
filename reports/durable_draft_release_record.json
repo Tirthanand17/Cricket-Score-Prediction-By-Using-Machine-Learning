@@ -1,0 +1,106 @@
+{
+  "protocol": "durable-draft-release-record-v1",
+  "status": "draft_created_verified_not_published",
+  "repository": "Tirthanand17/Cricket-Score-Prediction-By-Using-Machine-Learning",
+  "main_commit_at_creation": "71c353ddf2600219bc551b4673d6a20372423124",
+  "source_lock": {
+    "path": "config/durable_artifact_source_lock.json",
+    "tag": "production-artifacts-2026-09-14-v1",
+    "mode": "draft_only",
+    "automatic_publication_allowed": false,
+    "max_asset_bytes": 1900000000
+  },
+  "creation_workflow": {
+    "run_id": 34836206084,
+    "job_id": 103950507567,
+    "branch": "feature/create-draft-production-model-release",
+    "commit": "b2135ed64e5ab2c348ceadeeaa2a696ef5c81a8f",
+    "overall_conclusion": "failure",
+    "artifact_source_verification": "passed",
+    "download_hash_split": "passed",
+    "release_index_and_reassembly_verification": "passed",
+    "draft_creation_and_asset_upload": "passed",
+    "failed_step": "Require release to remain draft after upload",
+    "failure_reason": "GitHub REST get-release-by-tag returned HTTP 404 for an unpublished draft; the authenticated release listing and release-by-ID endpoints subsequently verified the draft successfully"
+  },
+  "release": {
+    "release_id": 388331179,
+    "tag_name": "production-artifacts-2026-09-14-v1",
+    "name": "Frozen production model artifacts · 2026-09-14 v1",
+    "target_commitish": "main",
+    "draft": true,
+    "prerelease": false,
+    "published_at": null,
+    "created_at": "2026-09-14T11:04:41Z",
+    "updated_at": "2026-09-14T11:05:36Z",
+    "asset_count": 10,
+    "public_distribution": false
+  },
+  "transport_artifacts": {
+    "T20": {
+      "source_size_bytes": 4685654156,
+      "source_sha256": "f8a7d4fd13d144177ee81fd6160221b398eecf3f5d333bf5a9535a77cc86e1bb",
+      "part_count": 3,
+      "parts": [
+        {
+          "name": "t20-actions-artifact.zip.part-0001",
+          "size_bytes": 1900000000,
+          "sha256": "62a1b3d6a13b47bca080658b863f2e88687a61f5ea2ef27ca1a40df31b15f7f5"
+        },
+        {
+          "name": "t20-actions-artifact.zip.part-0002",
+          "size_bytes": 1900000000,
+          "sha256": "83b45c590ad59a6fcc0a715b58640239353fb4056c968110cefcfd5ccbedefd9"
+        },
+        {
+          "name": "t20-actions-artifact.zip.part-0003",
+          "size_bytes": 885654156,
+          "sha256": "c15d6822613b14ae6b20a32bffea6d3c5f4475c04e14fc05603c074c1e7e42a6"
+        }
+      ],
+      "manifest_sha256": "e8a9e7bb1b4267104fed5e0d481fd95792887b63ef3deea791ffa54acd70ff40",
+      "reassembly_verified_before_upload": true
+    },
+    "ODI": {
+      "source_size_bytes": 723407686,
+      "source_sha256": "19dab49407b149a3342d8b0e4376dd45f15ec32715521786b54d69599a1bf667",
+      "part_count": 1,
+      "part_name": "odi-actions-artifact.zip.part-0001",
+      "part_sha256": "19dab49407b149a3342d8b0e4376dd45f15ec32715521786b54d69599a1bf667",
+      "manifest_sha256": "42ca28dcf580509901ad018c3902bb4efd555df8143869952db133e316096309",
+      "reassembly_verified_before_upload": true
+    },
+    "TEST": {
+      "source_size_bytes": 39746036,
+      "source_sha256": "218fae71ea83d9ca0300fc659854b0e097da17515608ae0a917540afbc37f201",
+      "part_count": 1,
+      "part_name": "test-actions-artifact.zip.part-0001",
+      "part_sha256": "218fae71ea83d9ca0300fc659854b0e097da17515608ae0a917540afbc37f201",
+      "manifest_sha256": "56f8d0a23e5178e30a9da5f8206fb1d5b606f6a2da3eabfb8d895a3fed011925",
+      "reassembly_verified_before_upload": true
+    },
+    "release_index_sha256": "bbf7907f9ea370795aaf0e92ebc14d91b6088cd1a635e055c383cf38c7085e86",
+    "uploaded_source_lock_sha256": "5c345c00b3ccaaf096ddcc750cd54f75789aec02b69d0676b7a72efcb6074765"
+  },
+  "governance": {
+    "model_retrained": false,
+    "model_reselected": false,
+    "model_files_modified": false,
+    "model_parameters_changed": false,
+    "calibration_recomputed": false,
+    "research_holdouts_reopened": false,
+    "source_artifact_bytes_downloaded_for_transport_only": true,
+    "draft_release_created": true,
+    "public_release_published": false,
+    "automatic_publication_performed": false
+  },
+  "workflow_fix": {
+    "branch": "fix/draft-release-verification",
+    "purpose": "detect existing draft tags through authenticated release listing and verify draft state plus every remote asset by release ID instead of the get-release-by-tag endpoint"
+  },
+  "next_gate": {
+    "action": "human review of the private draft release and provenance record",
+    "publication_authorized": false,
+    "public_distribution_requires_separate_explicit_authorization": true
+  }
+}

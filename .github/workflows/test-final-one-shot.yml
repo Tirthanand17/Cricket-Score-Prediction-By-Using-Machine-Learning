@@ -43,6 +43,14 @@ jobs:
       - name: Check out frozen final-evaluation branch
         uses: actions/checkout@v4
 
+      - name: Refuse reuse of spent Test holdout
+        run: |
+          if [ -f config/test_final_holdout_spent.json ]; then
+            echo "Test final holdout is permanently spent for this model version."
+            echo "See reports/test_final_result_record.json for the immutable result."
+            exit 1
+          fi
+
       - name: Confirm one-shot marker
         run: test "$(cat config/RUN_TEST_FINAL_ONCE.txt)" = "RUN-ONCE-TEST-FINAL-1"
 

@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field, model_validator
 
 from cricket_predictor.domain.formats import CricketFormat, limited_overs_balls_remaining
 
+_TEST_CHECKPOINT_BALLS = {120, 240, 360, 480, 600}
+
 
 class T20LiveState(BaseModel):
     format: CricketFormat = CricketFormat.T20
@@ -131,6 +133,46 @@ class ODIPredictionRequest(ODILiveState):
         return self
 
 
+class TestPredictionRequest(BaseModel):
+    """Active Test first-innings state at one frozen research checkpoint."""
+
+    format: CricketFormat = CricketFormat.TEST
+    runs: int = Field(ge=0)
+    wickets: int = Field(ge=0, le=9)
+    legal_balls: int = Field(ge=1)
+    balls_per_over: int = Field(default=6, ge=1, le=12)
+    batting_team: str = Field(min_length=1, max_length=100)
+    bowling_team: str = Field(min_length=1, max_length=100)
+    venue: str | None = Field(default=None, max_length=200)
+    runs_last_12: int = Field(ge=0)
+    runs_last_30: int = Field(ge=0)
+    runs_last_60: int = Field(ge=0)
+    wickets_last_30: int = Field(ge=0, le=9)
+    wickets_last_60: int = Field(ge=0, le=9)
+    dot_rate_last_30: float = Field(ge=0.0, le=1.0)
+    boundary_rate_last_30: float = Field(ge=0.0, le=1.0)
+    match_date: date
+
+    @model_validator(mode="after")
+    def validate_checkpoint_state(self) -> "TestPredictionRequest":
+        if self.format != CricketFormat.TEST:
+            raise ValueError("TestPredictionRequest only accepts TEST format")
+        if self.legal_balls not in _TEST_CHECKPOINT_BALLS:
+            raise ValueError(
+                "Test prediction is only validated at 120, 240, 360, 480, "
+                "or 600 legal balls"
+            )
+        if self.runs_last_12 > self.runs_last_30:
+            raise ValueError("runs_last_12 cannot exceed runs_last_30")
+        if self.runs_last_30 > self.runs_last_60:
+            raise ValueError("runs_last_30 cannot exceed runs_last_60")
+        if self.wickets_last_30 > self.wickets_last_60:
+            raise ValueError("wickets_last_30 cannot exceed wickets_last_60")
+        if self.wickets_last_60 > self.wickets:
+            raise ValueError("wickets_last_60 cannot exceed current wickets")
+        return self
+
+
 class PredictionInterval(BaseModel):
     lower: float
     upper: float
@@ -157,5 +199,18 @@ class ODIInningsTotalPrediction(BaseModel):
     interval_90: PredictionInterval | None = None
     uncertainty_status: str
     uncertainty_checkpoint: str | None = None
+    model_version: str
+    context_before: str
+
+
+class TestInningsTotalPrediction(BaseModel):
+    """Test first-innings forecast at an exact validated checkpoint."""
+
+    format: CricketFormat
+    point_prediction: float
+    interval_50: PredictionInterval
+    interval_80: PredictionInterval
+    interval_90: PredictionInterval
+    checkpoint: str
     model_version: str
     context_before: str

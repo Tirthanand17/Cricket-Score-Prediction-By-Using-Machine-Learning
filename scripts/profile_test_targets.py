@@ -63,7 +63,9 @@ def build_target_profile(
 
     final_start = pd.Timestamp(split_lock["splits"]["final_holdout"]["date_start"])
     prefinal_matches = work_matches[work_matches["date"] < final_start].copy()
-    final_ids = set(work_matches.loc[work_matches["date"] >= final_start, "match_id"].astype(str))
+    final_ids = set(
+        work_matches.loc[work_matches["date"] >= final_start, "match_id"].astype(str)
+    )
     if len(prefinal_matches) != sum(
         int(split_lock["splits"][name]["matches"])
         for name in ("train", "tuning", "calibration")
@@ -86,7 +88,9 @@ def build_target_profile(
 
     date_map = prefinal_matches.set_index("match_id")["date"].to_dict()
     first["date"] = first["match_id"].map(date_map)
-    first["partition"] = first["date"].map(lambda value: _partition_name(pd.Timestamp(value), split_lock))
+    first["partition"] = first["date"].map(
+        lambda value: _partition_name(pd.Timestamp(value), split_lock)
+    )
     first["declared"] = first["declared"].fillna(False).astype(bool)
     first["forfeited"] = first["forfeited"].fillna(False).astype(bool)
     first["final_wickets"] = pd.to_numeric(first["final_wickets"], errors="raise")
@@ -157,10 +161,14 @@ def main() -> None:
     split_lock = json.loads(args.split_lock.read_text(encoding="utf-8"))
     matches = pd.read_parquet(args.data_dir / "matches.parquet")
     final_start = pd.Timestamp(split_lock["splits"]["final_holdout"]["date_start"])
-    allowed_ids = matches.loc[
-        pd.to_datetime(matches["date"], errors="raise") < final_start,
-        "match_id",
-    ].astype(str).tolist()
+    allowed_ids = (
+        matches.loc[
+            pd.to_datetime(matches["date"], errors="raise") < final_start,
+            "match_id",
+        ]
+        .astype(str)
+        .tolist()
+    )
     innings = pd.read_parquet(
         args.data_dir / "innings.parquet",
         filters=[("match_id", "in", allowed_ids)],
@@ -168,7 +176,10 @@ def main() -> None:
 
     profile = build_target_profile(matches, innings, split_lock)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(profile, indent=2, sort_keys=True), encoding="utf-8")
+    args.output.write_text(
+        json.dumps(profile, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
     print(json.dumps(profile, indent=2, sort_keys=True))
     print(f"profile={args.output}")
 

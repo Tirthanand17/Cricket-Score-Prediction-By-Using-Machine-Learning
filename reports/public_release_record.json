@@ -1,0 +1,79 @@
+{
+  "protocol": "public-production-artifact-release-record-v1",
+  "status": "published_verified_educational_release",
+  "repository": "Tirthanand17/Cricket-Score-Prediction-By-Using-Machine-Learning",
+  "purpose": "college and academic cricket innings score prediction research, reproducibility, software engineering, and cricket analytics",
+  "release": {
+    "release_id": 388331179,
+    "tag_name": "production-artifacts-2026-09-14-v1",
+    "name": "Frozen production model artifacts · 2026-09-14 v1",
+    "target_commitish": "main",
+    "draft": false,
+    "prerelease": false,
+    "published_at_utc": "2026-09-14T11:54:20Z",
+    "asset_count": 10,
+    "public_url": "https://github.com/Tirthanand17/Cricket-Score-Prediction-By-Using-Machine-Learning/releases/tag/production-artifacts-2026-09-14-v1",
+    "educational_notice_present": true
+  },
+  "authorization": {
+    "required_confirmation": "PUBLISH-PRODUCTION-MODELS-PUBLICLY",
+    "explicit_human_authorization_received": true,
+    "authorization_record_commit": "71eb53e96fdd1df4e4a5920cc70b6fae7cc7558b",
+    "authorization_consumed": true,
+    "authorization_reuse_disabled": true
+  },
+  "publication_workflow": {
+    "one_shot_workflow": ".github/workflows/publish-educational-release-once.yml",
+    "workflow_commit": "b8a0cc16e666937cc82722f40958f4caf71c1e1d",
+    "workflow_run_id": 34840445075,
+    "workflow_conclusion": "success",
+    "same_commit_test_run_id": 34840445144,
+    "same_commit_test_conclusion": "success",
+    "explicit_authorization_check": "passed",
+    "green_main_ci_check": "passed",
+    "prepublication_asset_integrity_check": "passed",
+    "publication_operation": "passed",
+    "postpublication_state_check": "passed",
+    "one_shot_workflow_removed_commit": "3cf8ccb7abe6ab29b67964d43197bc0f419f20e8"
+  },
+  "artifact_integrity": {
+    "asset_count": 10,
+    "T20": {
+      "source_size_bytes": 4685654156,
+      "source_sha256": "f8a7d4fd13d144177ee81fd6160221b398eecf3f5d333bf5a9535a77cc86e1bb",
+      "transport_part_count": 3,
+      "reassembly_verified_before_publication": true
+    },
+    "ODI": {
+      "source_size_bytes": 723407686,
+      "source_sha256": "19dab49407b149a3342d8b0e4376dd45f15ec32715521786b54d69599a1bf667",
+      "transport_part_count": 1,
+      "reassembly_verified_before_publication": true
+    },
+    "TEST": {
+      "source_size_bytes": 39746036,
+      "source_sha256": "218fae71ea83d9ca0300fc659854b0e097da17515608ae0a917540afbc37f201",
+      "transport_part_count": 1,
+      "reassembly_verified_before_publication": true
+    },
+    "release_index_sha256": "bbf7907f9ea370795aaf0e92ebc14d91b6088cd1a635e055c383cf38c7085e86",
+    "all_remote_asset_names_sizes_and_sha256_verified": true
+  },
+  "governance": {
+    "model_retrained": false,
+    "model_reselected": false,
+    "model_files_modified": false,
+    "model_parameters_changed": false,
+    "calibration_recomputed": false,
+    "research_holdouts_reopened": false,
+    "source_lock_modified_for_publication": false,
+    "publication_transport_only": true,
+    "educational_non_betting_notice": true
+  },
+  "final_state": {
+    "release_public": true,
+    "release_verified_by_id_after_publication": true,
+    "one_shot_publisher_present_on_main": false,
+    "one_time_authorization_active": false
+  }
+}

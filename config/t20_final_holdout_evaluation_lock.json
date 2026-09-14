@@ -40,6 +40,20 @@
       "interval_90_coverage": 0.9026587835445726
     }
   },
+  "pre_exposure_attempts": [
+    {
+      "workflow_run_id": 34805854513,
+      "head_commit_sha": "c05033b1a315892664e66cf9618de612732fd979",
+      "status": "failed-before-artifact-identity-check",
+      "failure_reason": "artifact metadata output parent directory did not exist before shell redirection",
+      "model_downloaded": false,
+      "normalized_final_dataset_built": false,
+      "final_holdout_predictions_generated": false,
+      "final_holdout_metrics_generated": false,
+      "model_or_metric_definition_changed_after_failure": false,
+      "operational_fix_only": "create artifact metadata output parent directory before GitHub artifact metadata request"
+    }
+  ],
   "reporting": {
     "primary_metric": "mae",
     "secondary_metrics": [

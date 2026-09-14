@@ -41,7 +41,7 @@ from cricket_predictor.service.test_predictor import predict_live_test
 
 app = FastAPI(
     title="Cricket Score Prediction API",
-    version="0.4.0",
+    version="0.5.0",
     description="Format-aware cricket innings score forecasting service.",
 )
 
@@ -150,9 +150,125 @@ def load_configured_test_context() -> TestServingContextStore:
         raise RuntimeError(f"failed to load Test context: {context_path}") from exc
 
 
+def _safe_runtime_reason(exc: RuntimeError) -> str:
+    """Map loader failures to stable reason codes without leaking local paths."""
+    message = str(exc).lower()
+    if "not configured" in message:
+        return "artifact_not_configured"
+    if "does not exist" in message:
+        return "artifact_unavailable"
+    if "requires" in message or "has no serving" in message:
+        return "required_context_unavailable"
+    if "failed to load" in message:
+        return "artifact_load_failed"
+    return "runtime_unavailable"
+
+
+def _t20_runtime_status() -> dict[str, object]:
+    try:
+        bundle = load_configured_t20_model()
+    except RuntimeError as exc:
+        return {
+            "format": "T20",
+            "ready": False,
+            "reason": _safe_runtime_reason(exc),
+            "prediction_endpoint": "/v1/predict/t20/innings-total",
+            "prediction_policy": "validated live T20 innings-total contract",
+        }
+    result: dict[str, object] = {
+        "format": "T20",
+        "ready": True,
+        "reason": "ready",
+        "model_version": bundle.version,
+        "prediction_endpoint": "/v1/predict/t20/innings-total",
+        "prediction_policy": "validated live T20 innings-total contract",
+    }
+    if bundle.player_context_store is not None:
+        result["context_before"] = bundle.player_context_store.before_date
+    elif bundle.context_store is not None:
+        result["context_as_of"] = bundle.context_store.as_of_date
+    return result
+
+
+def _odi_runtime_status() -> dict[str, object]:
+    try:
+        bundle = load_configured_odi_model()
+        context = load_configured_odi_context()
+    except RuntimeError as exc:
+        return {
+            "format": "ODI",
+            "ready": False,
+            "reason": _safe_runtime_reason(exc),
+            "prediction_endpoint": "/v1/predict/odi/innings-total",
+            "prediction_policy": (
+                "point prediction at legal-ball states; calibrated intervals only "
+                "at exact locked ODI checkpoints"
+            ),
+        }
+    return {
+        "format": "ODI",
+        "ready": True,
+        "reason": "ready",
+        "model_version": bundle.version,
+        "feature_count": len(bundle.features),
+        "context_before": context.before_date,
+        "prediction_endpoint": "/v1/predict/odi/innings-total",
+        "prediction_policy": (
+            "point prediction at legal-ball states; calibrated intervals only "
+            "at exact locked ODI checkpoints"
+        ),
+    }
+
+
+def _test_runtime_status() -> dict[str, object]:
+    try:
+        bundle = load_configured_test_model()
+        context = load_configured_test_context()
+    except RuntimeError as exc:
+        return {
+            "format": "TEST",
+            "ready": False,
+            "reason": _safe_runtime_reason(exc),
+            "prediction_endpoint": "/v1/predict/test/innings-total",
+            "prediction_policy": (
+                "point prediction and frozen intervals only at exact "
+                "20/40/60/80/100-over checkpoints"
+            ),
+        }
+    return {
+        "format": "TEST",
+        "ready": True,
+        "reason": "ready",
+        "model_version": bundle.version,
+        "feature_count": len(bundle.features),
+        "context_before": context.before_date,
+        "prediction_endpoint": "/v1/predict/test/innings-total",
+        "prediction_policy": (
+            "point prediction and frozen intervals only at exact "
+            "20/40/60/80/100-over checkpoints"
+        ),
+    }
+
+
 @app.get("/health", tags=["system"])
 def health() -> dict[str, str]:
     return {"status": "ok", "service": "cricket-score-prediction"}
+
+
+@app.get("/v1/runtime/readiness", tags=["system"])
+def runtime_readiness() -> dict[str, object]:
+    """Probe all configured artifacts while keeping per-format failures isolated."""
+    formats = [_t20_runtime_status(), _odi_runtime_status(), _test_runtime_status()]
+    all_ready = all(bool(item["ready"]) for item in formats)
+    return {
+        "status": "ready" if all_ready else "degraded",
+        "all_formats_ready": all_ready,
+        "formats": formats,
+        "policy": (
+            "runtime readiness verifies deployable artifact loading; historical "
+            "research performance is reported separately"
+        ),
+    }
 
 
 @app.get("/v1/models", tags=["models"])

@@ -52,13 +52,19 @@ def verify() -> dict[str, object]:
         raise ValueError("ODI benchmark spent start differs from split lock")
     if final_spec["date_end"] != data["spent_holdout_end"]:
         raise ValueError("ODI benchmark spent end differs from split lock")
-    if split["splits"]["calibration"]["date_end"] != data["historical_development_end"]:
+    calibration_end = split["splits"]["calibration"]["date_end"]
+    if calibration_end != data["historical_development_end"]:
         raise ValueError("ODI development end differs from historical calibration end")
 
-    if final_result.get("final_holdout_consumed") is not True:
+    if final_result.get("status") != "consumed_final_holdout":
         raise ValueError("ODI final result must remain consumed")
-    if final_result.get("post_final_tuning_prohibited") is not True:
-        raise ValueError("ODI post-final tuning prohibition changed")
+    result_governance = final_result["governance"]
+    if result_governance["final_holdout_consumed"] is not True:
+        raise ValueError("ODI final result consumption flag changed")
+    if result_governance["final_holdout_may_not_be_reused_for_model_selection"] is not True:
+        raise ValueError("ODI final model-selection reuse prohibition changed")
+    if result_governance["later_reruns_are_not_valid_new_final_evidence"] is not True:
+        raise ValueError("ODI final rerun evidence prohibition changed")
 
     walk = benchmark["walk_forward"]
     for key in (

@@ -17,6 +17,8 @@ ODI_PLAYER_HISTORY_NUMERIC_FEATURES = [
     "bowler_prior_matches",
 ]
 
+_MISSING_PLAYER_KEY = "__missing_player__"
+
 
 def build_odi_delivery_player_priors(
     *,
@@ -29,9 +31,10 @@ def build_odi_delivery_player_priors(
 ) -> pd.DataFrame:
     """Return strict-before-date ODI player priors for normal deliveries.
 
-    Player histories are aggregated by whole date, so no match can see another
-    match from the same date when exact start times are unavailable. Cricsheet
-    registry IDs are preferred, with names used only when IDs are unavailable.
+    Histories are aggregated by whole date. Target player/date pairs use an as-of
+    lookup with exact-date matches disabled, so a player can use all information
+    from earlier dates even if they do not record an event later on the current
+    date. This is especially important for a non-striker who may never face a ball.
     """
     if batting_prior_strength < 0 or bowling_prior_strength < 0:
         raise ValueError("player prior strengths cannot be negative")
@@ -119,27 +122,17 @@ def build_odi_delivery_player_priors(
         cold_start_rate=cold_start_rate,
     )
 
-    batting_lookup = _player_prior_lookup(
-        frame=frame[frame["batter_key"].notna()].copy(),
+    batting_history = _player_cumulative_history(
+        frame=frame[frame["batter_key"] != _MISSING_PLAYER_KEY].copy(),
         player_column="batter_key",
         value_column="runs_batter",
         exposure_column="nonwide_delivery",
-        global_prior=global_batting,
-        global_rate_column="global_batting_rate",
-        prior_strength=batting_prior_strength,
-        rate_output="prior_runs_per_nonwide_delivery",
-        exposure_output="prior_nonwide_deliveries",
     )
-    bowling_lookup = _player_prior_lookup(
-        frame=frame[frame["bowler_key"].notna()].copy(),
+    bowling_history = _player_cumulative_history(
+        frame=frame[frame["bowler_key"] != _MISSING_PLAYER_KEY].copy(),
         player_column="bowler_key",
         value_column="bowler_charged_runs",
         exposure_column="legal_delivery",
-        global_prior=global_bowling,
-        global_rate_column="global_bowling_rate",
-        prior_strength=bowling_prior_strength,
-        rate_output="prior_conceded_per_legal_ball",
-        exposure_output="prior_legal_balls",
     )
 
     output = frame[
@@ -156,72 +149,36 @@ def build_odi_delivery_player_priors(
     output = output.merge(global_batting, on="date", how="left", validate="many_to_one")
     output = output.merge(global_bowling, on="date", how="left", validate="many_to_one")
 
-    output = output.merge(
-        batting_lookup.rename(
-            columns={
-                "player_key": "batter_key",
-                "prior_runs_per_nonwide_delivery": (
-                    "batter_prior_runs_per_nonwide_delivery"
-                ),
-                "prior_nonwide_deliveries": "batter_prior_nonwide_deliveries",
-                "prior_matches": "batter_prior_matches",
-            }
-        ),
-        on=["date", "batter_key"],
-        how="left",
-        validate="many_to_one",
+    output = _attach_asof_player_prior(
+        output,
+        history=batting_history,
+        player_column="batter_key",
+        global_rate_column="global_batting_rate",
+        prior_strength=batting_prior_strength,
+        rate_output="batter_prior_runs_per_nonwide_delivery",
+        exposure_output="batter_prior_nonwide_deliveries",
+        matches_output="batter_prior_matches",
     )
-    output = output.merge(
-        batting_lookup.rename(
-            columns={
-                "player_key": "non_striker_key",
-                "prior_runs_per_nonwide_delivery": (
-                    "non_striker_prior_runs_per_nonwide_delivery"
-                ),
-                "prior_nonwide_deliveries": (
-                    "non_striker_prior_nonwide_deliveries"
-                ),
-                "prior_matches": "non_striker_prior_matches",
-            }
-        ),
-        on=["date", "non_striker_key"],
-        how="left",
-        validate="many_to_one",
+    output = _attach_asof_player_prior(
+        output,
+        history=batting_history,
+        player_column="non_striker_key",
+        global_rate_column="global_batting_rate",
+        prior_strength=batting_prior_strength,
+        rate_output="non_striker_prior_runs_per_nonwide_delivery",
+        exposure_output="non_striker_prior_nonwide_deliveries",
+        matches_output="non_striker_prior_matches",
     )
-    output = output.merge(
-        bowling_lookup.rename(
-            columns={
-                "player_key": "bowler_key",
-                "prior_conceded_per_legal_ball": (
-                    "bowler_prior_conceded_per_legal_ball"
-                ),
-                "prior_legal_balls": "bowler_prior_legal_balls",
-                "prior_matches": "bowler_prior_matches",
-            }
-        ),
-        on=["date", "bowler_key"],
-        how="left",
-        validate="many_to_one",
+    output = _attach_asof_player_prior(
+        output,
+        history=bowling_history,
+        player_column="bowler_key",
+        global_rate_column="global_bowling_rate",
+        prior_strength=bowling_prior_strength,
+        rate_output="bowler_prior_conceded_per_legal_ball",
+        exposure_output="bowler_prior_legal_balls",
+        matches_output="bowler_prior_matches",
     )
-
-    output["batter_prior_runs_per_nonwide_delivery"] = output[
-        "batter_prior_runs_per_nonwide_delivery"
-    ].fillna(output["global_batting_rate"])
-    output["non_striker_prior_runs_per_nonwide_delivery"] = output[
-        "non_striker_prior_runs_per_nonwide_delivery"
-    ].fillna(output["global_batting_rate"])
-    output["bowler_prior_conceded_per_legal_ball"] = output[
-        "bowler_prior_conceded_per_legal_ball"
-    ].fillna(output["global_bowling_rate"])
-    for column in (
-        "batter_prior_nonwide_deliveries",
-        "batter_prior_matches",
-        "non_striker_prior_nonwide_deliveries",
-        "non_striker_prior_matches",
-        "bowler_prior_legal_balls",
-        "bowler_prior_matches",
-    ):
-        output[column] = output[column].fillna(0.0)
 
     numeric = output[ODI_PLAYER_HISTORY_NUMERIC_FEATURES].to_numpy(dtype=float)
     if not np.isfinite(numeric).all():
@@ -260,26 +217,21 @@ def _global_prior_by_date(
     return daily[["date", output_column]]
 
 
-def _player_prior_lookup(
+def _player_cumulative_history(
     *,
     frame: pd.DataFrame,
     player_column: str,
     value_column: str,
     exposure_column: str,
-    global_prior: pd.DataFrame,
-    global_rate_column: str,
-    prior_strength: float,
-    rate_output: str,
-    exposure_output: str,
 ) -> pd.DataFrame:
     if frame.empty:
         return pd.DataFrame(
             columns=[
                 "date",
                 "player_key",
-                rate_output,
-                exposure_output,
-                "prior_matches",
+                "history_value",
+                "history_exposure",
+                "history_matches",
             ]
         )
 
@@ -294,32 +246,85 @@ def _player_prior_lookup(
         .sort_values(["player_key", "date"])
     )
     grouped = daily.groupby("player_key", sort=False)
-    daily["prior_value"] = grouped["value"].cumsum() - daily["value"]
-    daily["prior_exposure"] = grouped["exposure"].cumsum() - daily["exposure"]
-    daily["prior_matches"] = grouped["matches"].cumsum() - daily["matches"]
-    daily = daily.merge(global_prior, on="date", how="left", validate="many_to_one")
+    daily["history_value"] = grouped["value"].cumsum().astype(float)
+    daily["history_exposure"] = grouped["exposure"].cumsum().astype(float)
+    daily["history_matches"] = grouped["matches"].cumsum().astype(float)
+    return daily[
+        [
+            "date",
+            "player_key",
+            "history_value",
+            "history_exposure",
+            "history_matches",
+        ]
+    ]
 
-    if prior_strength == 0:
-        daily[rate_output] = daily[global_rate_column]
-        seen = daily["prior_exposure"] > 0
-        daily.loc[seen, rate_output] = (
-            daily.loc[seen, "prior_value"] / daily.loc[seen, "prior_exposure"]
+
+def _attach_asof_player_prior(
+    output: pd.DataFrame,
+    *,
+    history: pd.DataFrame,
+    player_column: str,
+    global_rate_column: str,
+    prior_strength: float,
+    rate_output: str,
+    exposure_output: str,
+    matches_output: str,
+) -> pd.DataFrame:
+    keys = output[["date", player_column, global_rate_column]].drop_duplicates().copy()
+    keys["__lookup_order"] = np.arange(len(keys))
+    known = keys[keys[player_column] != _MISSING_PLAYER_KEY].copy()
+    missing = keys[keys[player_column] == _MISSING_PLAYER_KEY].copy()
+
+    if not known.empty and not history.empty:
+        right = history.rename(columns={"player_key": player_column})
+        known = pd.merge_asof(
+            known.sort_values(["date", player_column]),
+            right.sort_values(["date", player_column]),
+            on="date",
+            by=player_column,
+            direction="backward",
+            allow_exact_matches=False,
         )
     else:
-        daily[rate_output] = (
-            daily["prior_value"] + daily[global_rate_column] * prior_strength
-        ) / (daily["prior_exposure"] + prior_strength)
-    daily[exposure_output] = daily["prior_exposure"].astype(float)
-    daily["prior_matches"] = daily["prior_matches"].astype(float)
-    return daily[
-        ["date", "player_key", rate_output, exposure_output, "prior_matches"]
-    ]
+        known["history_value"] = np.nan
+        known["history_exposure"] = np.nan
+        known["history_matches"] = np.nan
+
+    missing["history_value"] = np.nan
+    missing["history_exposure"] = np.nan
+    missing["history_matches"] = np.nan
+    lookup = pd.concat([known, missing], ignore_index=True)
+    lookup = lookup.sort_values("__lookup_order").drop(columns=["__lookup_order"])
+
+    exposure = lookup["history_exposure"].fillna(0.0).astype(float)
+    value = lookup["history_value"].fillna(0.0).astype(float)
+    global_rate = lookup[global_rate_column].astype(float)
+    if prior_strength == 0:
+        lookup[rate_output] = global_rate
+        seen = exposure > 0
+        lookup.loc[seen, rate_output] = value.loc[seen] / exposure.loc[seen]
+    else:
+        lookup[rate_output] = (value + global_rate * prior_strength) / (
+            exposure + prior_strength
+        )
+    lookup[exposure_output] = exposure
+    lookup[matches_output] = lookup["history_matches"].fillna(0.0).astype(float)
+    lookup = lookup[["date", player_column, rate_output, exposure_output, matches_output]]
+
+    return output.merge(
+        lookup,
+        on=["date", player_column],
+        how="left",
+        validate="many_to_one",
+        sort=False,
+    )
 
 
 def _player_key(ids: pd.Series, names: pd.Series) -> pd.Series:
     id_values = ids.astype("string").fillna("").str.strip()
     name_values = names.astype("string").fillna("").str.strip()
-    result = pd.Series(pd.NA, index=ids.index, dtype="string")
+    result = pd.Series(_MISSING_PLAYER_KEY, index=ids.index, dtype="string")
     has_name = name_values.ne("")
     result.loc[has_name] = "name:" + name_values.loc[has_name]
     has_id = id_values.ne("")

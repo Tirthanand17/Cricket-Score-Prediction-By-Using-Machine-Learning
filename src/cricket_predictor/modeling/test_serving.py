@@ -60,7 +60,7 @@ def validate_test_serving_bundle(bundle: TestModelBundle) -> None:
             raise ValueError(f"Test interval corrections are not nested for {label}")
 
 
-def test_checkpoint_label(legal_balls: int) -> str | None:
+def validated_test_checkpoint_label(legal_balls: int) -> str | None:
     for label, checkpoint_balls in TEST_CHECKPOINTS.items():
         if legal_balls == checkpoint_balls:
             return label
@@ -96,7 +96,7 @@ def calibrated_test_intervals(
 ) -> tuple[str, dict[int, tuple[float, float]]]:
     """Return frozen conformal intervals for an exact validated checkpoint."""
     validate_test_serving_bundle(bundle)
-    label = test_checkpoint_label(legal_balls)
+    label = validated_test_checkpoint_label(legal_balls)
     if label is None:
         raise ValueError("Test uncertainty is only defined at validated checkpoints")
 

@@ -37,6 +37,8 @@ PLAYER_NUMERIC_FEATURES = [
     "bowler_prior_experience",
 ]
 
+_MISSING_PLAYER_KEY = "__missing_player__"
+
 
 @dataclass(slots=True)
 class PlayerPriorTables:
@@ -104,11 +106,11 @@ def build_player_daily_priors(
     matches: pd.DataFrame,
     deliveries: pd.DataFrame,
 ) -> PlayerPriorTables:
-    """Build per-date player priors using only statistics from earlier dates.
+    """Build active-date player priors from strictly earlier match dates.
 
-    Match-day statistics are aggregated before cumulative histories are shifted,
-    so two matches played by the same player on one date cannot leak into one
-    another. Future matches likewise cannot affect an earlier prior.
+    This table is useful for diagnostics. Production feature attachment uses the
+    cumulative as-of histories below so a non-striker can receive their genuine
+    earlier-career prior even when they never face a ball on the current date.
     """
     frame = _player_delivery_frame(matches=matches, deliveries=deliveries)
     batting = _build_batting_priors(frame)
@@ -122,12 +124,7 @@ def build_t20_player_context_store(
     deliveries: pd.DataFrame,
     before_date: pd.Timestamp | str,
 ) -> T20PlayerContextStore:
-    """Freeze player history strictly before one prediction date.
-
-    The strict cutoff mirrors ``build_player_daily_priors`` exactly: matches on
-    ``before_date`` are excluded, preventing same-day leakage when more than one
-    match is played by the same player.
-    """
+    """Freeze player history strictly before one prediction date."""
     cutoff = pd.Timestamp(before_date).normalize()
     frame = _player_delivery_frame(matches=matches, deliveries=deliveries)
     frame = frame[frame["date"] < cutoff].copy()
@@ -144,75 +141,42 @@ def add_player_history_features(
     matches: pd.DataFrame,
     deliveries: pd.DataFrame,
 ) -> pd.DataFrame:
-    """Attach batter/non-striker/bowler prior quality to live feature rows."""
+    """Attach strict-before-date batter/non-striker/bowler priors.
+
+    Priors are looked up as-of the latest source match date strictly earlier than
+    each live row's match date. This is important for non-strikers: an exact-date
+    join would incorrectly fall back to cold-start values when a non-striker never
+    faces a ball later in that match/day, even though historical information was
+    already available at prediction time.
+    """
     required = {"date", "batter_id", "non_striker_id", "bowler_id"}
     missing = sorted(required - set(frame.columns))
     if missing:
         raise ValueError(f"live frame missing player identity columns: {missing}")
 
-    priors = build_player_daily_priors(matches=matches, deliveries=deliveries)
+    history_frame = _player_delivery_frame(matches=matches, deliveries=deliveries)
+    batting_history = _build_batting_cumulative_history(history_frame)
+    bowling_history = _build_bowling_cumulative_history(history_frame)
+
     output = frame.copy()
     output["date"] = pd.to_datetime(output["date"], errors="raise").dt.normalize()
-
-    batter = priors.batting.rename(
-        columns={
-            "player_id": "batter_id",
-            "prior_strike_rate": "batter_prior_strike_rate",
-            "prior_boundary_rate": "batter_prior_boundary_rate",
-            "prior_experience": "batter_prior_experience",
-        }
+    output = _attach_batting_asof(
+        output,
+        history=batting_history,
+        id_column="batter_id",
+        prefix="batter",
     )
-    output = output.merge(
-        batter,
-        on=["date", "batter_id"],
-        how="left",
-        validate="many_to_one",
+    output = _attach_batting_asof(
+        output,
+        history=batting_history,
+        id_column="non_striker_id",
+        prefix="non_striker",
     )
-
-    non_striker = priors.batting.rename(
-        columns={
-            "player_id": "non_striker_id",
-            "prior_strike_rate": "non_striker_prior_strike_rate",
-            "prior_boundary_rate": "non_striker_prior_boundary_rate",
-            "prior_experience": "non_striker_prior_experience",
-        }
+    output = _attach_bowling_asof(
+        output,
+        history=bowling_history,
+        id_column="bowler_id",
     )
-    output = output.merge(
-        non_striker,
-        on=["date", "non_striker_id"],
-        how="left",
-        validate="many_to_one",
-    )
-
-    bowler = priors.bowling.rename(
-        columns={
-            "player_id": "bowler_id",
-            "prior_economy": "bowler_prior_economy",
-            "prior_dot_rate": "bowler_prior_dot_rate",
-            "prior_wicket_rate": "bowler_prior_wicket_rate",
-            "prior_experience": "bowler_prior_experience",
-        }
-    )
-    output = output.merge(
-        bowler,
-        on=["date", "bowler_id"],
-        how="left",
-        validate="many_to_one",
-    )
-
-    defaults = {
-        "batter_prior_strike_rate": BATTER_PRIOR_STRIKE_RATE,
-        "batter_prior_boundary_rate": BATTER_PRIOR_BOUNDARY_RATE,
-        "batter_prior_experience": 0.0,
-        "non_striker_prior_strike_rate": BATTER_PRIOR_STRIKE_RATE,
-        "non_striker_prior_boundary_rate": BATTER_PRIOR_BOUNDARY_RATE,
-        "non_striker_prior_experience": 0.0,
-        "bowler_prior_economy": BOWLER_PRIOR_ECONOMY,
-        "bowler_prior_dot_rate": BOWLER_PRIOR_DOT_RATE,
-        "bowler_prior_wicket_rate": BOWLER_PRIOR_WICKET_RATE,
-        "bowler_prior_experience": 0.0,
-    }
-    output[list(defaults)] = output[list(defaults)].fillna(defaults)
 
     numeric = output[PLAYER_NUMERIC_FEATURES].to_numpy(dtype=float)
     if not np.isfinite(numeric).all():
@@ -255,12 +219,11 @@ def _player_delivery_frame(
     return frame
 
 
-def _build_batting_priors(frame: pd.DataFrame) -> pd.DataFrame:
+def _batting_daily(frame: pd.DataFrame) -> pd.DataFrame:
     batting = frame[frame["batter_id"].notna()].copy()
     batting["balls"] = batting["is_legal"].astype(int)
     batting["boundaries"] = (batting["runs_batter"].astype(float) >= 4.0).astype(int)
-
-    daily = (
+    return (
         batting.groupby(["date", "batter_id"], as_index=False)
         .agg(
             runs=("runs_batter", "sum"),
@@ -272,6 +235,35 @@ def _build_batting_priors(frame: pd.DataFrame) -> pd.DataFrame:
         .reset_index(drop=True)
     )
 
+
+def _bowling_daily(frame: pd.DataFrame) -> pd.DataFrame:
+    bowling = frame[frame["bowler_id"].notna()].copy()
+    bowling["balls"] = bowling["is_legal"].astype(int)
+    bowling["runs_conceded"] = (
+        bowling["runs_total"].astype(float)
+        - bowling["byes"].astype(float)
+        - bowling["legbyes"].astype(float)
+    ).clip(lower=0.0)
+    bowling["dots"] = (
+        bowling["is_legal"] & (bowling["runs_total"].astype(float) == 0.0)
+    ).astype(int)
+    bowling["wickets"] = bowling["dismissal_kinds"].map(_credited_bowler_wickets)
+    return (
+        bowling.groupby(["date", "bowler_id"], as_index=False)
+        .agg(
+            runs_conceded=("runs_conceded", "sum"),
+            balls=("balls", "sum"),
+            dots=("dots", "sum"),
+            wickets=("wickets", "sum"),
+        )
+        .rename(columns={"bowler_id": "player_id"})
+        .sort_values(["player_id", "date"])
+        .reset_index(drop=True)
+    )
+
+
+def _build_batting_priors(frame: pd.DataFrame) -> pd.DataFrame:
+    daily = _batting_daily(frame)
     grouped = daily.groupby("player_id", sort=False)
     prior_runs = grouped["runs"].cumsum() - daily["runs"]
     prior_balls = grouped["balls"].cumsum() - daily["balls"]
@@ -298,31 +290,7 @@ def _build_batting_priors(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def _build_bowling_priors(frame: pd.DataFrame) -> pd.DataFrame:
-    bowling = frame[frame["bowler_id"].notna()].copy()
-    bowling["balls"] = bowling["is_legal"].astype(int)
-    bowling["runs_conceded"] = (
-        bowling["runs_total"].astype(float)
-        - bowling["byes"].astype(float)
-        - bowling["legbyes"].astype(float)
-    ).clip(lower=0.0)
-    bowling["dots"] = (
-        bowling["is_legal"] & (bowling["runs_total"].astype(float) == 0.0)
-    ).astype(int)
-    bowling["wickets"] = bowling["dismissal_kinds"].map(_credited_bowler_wickets)
-
-    daily = (
-        bowling.groupby(["date", "bowler_id"], as_index=False)
-        .agg(
-            runs_conceded=("runs_conceded", "sum"),
-            balls=("balls", "sum"),
-            dots=("dots", "sum"),
-            wickets=("wickets", "sum"),
-        )
-        .rename(columns={"bowler_id": "player_id"})
-        .sort_values(["player_id", "date"])
-        .reset_index(drop=True)
-    )
-
+    daily = _bowling_daily(frame)
     grouped = daily.groupby("player_id", sort=False)
     prior_runs = grouped["runs_conceded"].cumsum() - daily["runs_conceded"]
     prior_balls = grouped["balls"].cumsum() - daily["balls"]
@@ -351,6 +319,226 @@ def _build_bowling_priors(frame: pd.DataFrame) -> pd.DataFrame:
             "prior_experience",
         ]
     ]
+
+
+def _build_batting_cumulative_history(frame: pd.DataFrame) -> pd.DataFrame:
+    daily = _batting_daily(frame)
+    if daily.empty:
+        return pd.DataFrame(
+            columns=[
+                "date",
+                "player_id",
+                "history_runs",
+                "history_balls",
+                "history_boundaries",
+            ]
+        )
+    grouped = daily.groupby("player_id", sort=False)
+    daily["history_runs"] = grouped["runs"].cumsum().astype(float)
+    daily["history_balls"] = grouped["balls"].cumsum().astype(float)
+    daily["history_boundaries"] = grouped["boundaries"].cumsum().astype(float)
+    return daily[
+        [
+            "date",
+            "player_id",
+            "history_runs",
+            "history_balls",
+            "history_boundaries",
+        ]
+    ]
+
+
+def _build_bowling_cumulative_history(frame: pd.DataFrame) -> pd.DataFrame:
+    daily = _bowling_daily(frame)
+    if daily.empty:
+        return pd.DataFrame(
+            columns=[
+                "date",
+                "player_id",
+                "history_runs_conceded",
+                "history_balls",
+                "history_dots",
+                "history_wickets",
+            ]
+        )
+    grouped = daily.groupby("player_id", sort=False)
+    daily["history_runs_conceded"] = grouped["runs_conceded"].cumsum().astype(float)
+    daily["history_balls"] = grouped["balls"].cumsum().astype(float)
+    daily["history_dots"] = grouped["dots"].cumsum().astype(float)
+    daily["history_wickets"] = grouped["wickets"].cumsum().astype(float)
+    return daily[
+        [
+            "date",
+            "player_id",
+            "history_runs_conceded",
+            "history_balls",
+            "history_dots",
+            "history_wickets",
+        ]
+    ]
+
+
+def _player_key(series: pd.Series) -> pd.Series:
+    return series.astype("string").fillna(_MISSING_PLAYER_KEY)
+
+
+def _asof_lookup(
+    output: pd.DataFrame,
+    *,
+    history: pd.DataFrame,
+    id_column: str,
+    state_columns: list[str],
+) -> pd.DataFrame:
+    keys = output[["date", id_column]].copy()
+    keys["__player_key"] = _player_key(keys[id_column])
+    keys = keys[["date", "__player_key"]].drop_duplicates().reset_index(drop=True)
+    keys["__lookup_order"] = np.arange(len(keys))
+
+    known = keys[keys["__player_key"] != _MISSING_PLAYER_KEY].copy()
+    missing = keys[keys["__player_key"] == _MISSING_PLAYER_KEY].copy()
+
+    if not known.empty and not history.empty:
+        right = history.copy()
+        right["__player_key"] = right["player_id"].astype("string")
+        right = right[["date", "__player_key", *state_columns]]
+        known = pd.merge_asof(
+            known.sort_values(["date", "__player_key"]),
+            right.sort_values(["date", "__player_key"]),
+            on="date",
+            by="__player_key",
+            direction="backward",
+            allow_exact_matches=False,
+        )
+    else:
+        for column in state_columns:
+            known[column] = np.nan
+
+    for column in state_columns:
+        missing[column] = np.nan
+    resolved = pd.concat([known, missing], ignore_index=True)
+    return resolved.sort_values("__lookup_order").drop(columns=["__lookup_order"])
+
+
+def _attach_batting_asof(
+    output: pd.DataFrame,
+    *,
+    history: pd.DataFrame,
+    id_column: str,
+    prefix: str,
+) -> pd.DataFrame:
+    state_columns = ["history_runs", "history_balls", "history_boundaries"]
+    lookup = _asof_lookup(
+        output,
+        history=history,
+        id_column=id_column,
+        state_columns=state_columns,
+    )
+    has_history = lookup["history_balls"].notna()
+    balls = lookup["history_balls"].fillna(0.0).astype(float)
+    runs = lookup["history_runs"].fillna(0.0).astype(float)
+    boundaries = lookup["history_boundaries"].fillna(0.0).astype(float)
+    smoothed_balls = balls + BATTER_SHRINK_BALLS
+
+    lookup[f"{prefix}_prior_strike_rate"] = np.where(
+        has_history,
+        100.0
+        * (runs + BATTER_SHRINK_BALLS * BATTER_PRIOR_STRIKE_RATE / 100.0)
+        / smoothed_balls,
+        BATTER_PRIOR_STRIKE_RATE,
+    )
+    lookup[f"{prefix}_prior_boundary_rate"] = np.where(
+        has_history,
+        (boundaries + BATTER_SHRINK_BALLS * BATTER_PRIOR_BOUNDARY_RATE)
+        / smoothed_balls,
+        BATTER_PRIOR_BOUNDARY_RATE,
+    )
+    lookup[f"{prefix}_prior_experience"] = np.where(
+        has_history,
+        np.log1p(balls),
+        0.0,
+    )
+    feature_columns = [
+        f"{prefix}_prior_strike_rate",
+        f"{prefix}_prior_boundary_rate",
+        f"{prefix}_prior_experience",
+    ]
+    lookup = lookup[["date", "__player_key", *feature_columns]]
+
+    result = output.copy()
+    result["__player_key"] = _player_key(result[id_column])
+    result = result.merge(
+        lookup,
+        on=["date", "__player_key"],
+        how="left",
+        validate="many_to_one",
+        sort=False,
+    )
+    return result.drop(columns=["__player_key"])
+
+
+def _attach_bowling_asof(
+    output: pd.DataFrame,
+    *,
+    history: pd.DataFrame,
+    id_column: str,
+) -> pd.DataFrame:
+    state_columns = [
+        "history_runs_conceded",
+        "history_balls",
+        "history_dots",
+        "history_wickets",
+    ]
+    lookup = _asof_lookup(
+        output,
+        history=history,
+        id_column=id_column,
+        state_columns=state_columns,
+    )
+    has_history = lookup["history_balls"].notna()
+    balls = lookup["history_balls"].fillna(0.0).astype(float)
+    runs = lookup["history_runs_conceded"].fillna(0.0).astype(float)
+    dots = lookup["history_dots"].fillna(0.0).astype(float)
+    wickets = lookup["history_wickets"].fillna(0.0).astype(float)
+    smoothed_balls = balls + BOWLER_SHRINK_BALLS
+
+    lookup["bowler_prior_economy"] = np.where(
+        has_history,
+        (runs * 6.0 + BOWLER_SHRINK_BALLS * BOWLER_PRIOR_ECONOMY) / smoothed_balls,
+        BOWLER_PRIOR_ECONOMY,
+    )
+    lookup["bowler_prior_dot_rate"] = np.where(
+        has_history,
+        (dots + BOWLER_SHRINK_BALLS * BOWLER_PRIOR_DOT_RATE) / smoothed_balls,
+        BOWLER_PRIOR_DOT_RATE,
+    )
+    lookup["bowler_prior_wicket_rate"] = np.where(
+        has_history,
+        (wickets + BOWLER_SHRINK_BALLS * BOWLER_PRIOR_WICKET_RATE) / smoothed_balls,
+        BOWLER_PRIOR_WICKET_RATE,
+    )
+    lookup["bowler_prior_experience"] = np.where(
+        has_history,
+        np.log1p(balls),
+        0.0,
+    )
+    feature_columns = [
+        "bowler_prior_economy",
+        "bowler_prior_dot_rate",
+        "bowler_prior_wicket_rate",
+        "bowler_prior_experience",
+    ]
+    lookup = lookup[["date", "__player_key", *feature_columns]]
+
+    result = output.copy()
+    result["__player_key"] = _player_key(result[id_column])
+    result = result.merge(
+        lookup,
+        on=["date", "__player_key"],
+        how="left",
+        validate="many_to_one",
+        sort=False,
+    )
+    return result.drop(columns=["__player_key"])
 
 
 def _aggregate_batting_context(frame: pd.DataFrame) -> dict[str, BatterAggregate]:

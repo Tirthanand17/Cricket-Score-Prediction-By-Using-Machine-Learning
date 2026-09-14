@@ -18,6 +18,7 @@ from cricket_predictor.features.derived import (
 )
 from cricket_predictor.features.history import HISTORICAL_NUMERIC_FEATURES
 from cricket_predictor.features.player_history import PLAYER_NUMERIC_FEATURES
+from cricket_predictor.modeling.portable import predict_t20_portable_streaming
 from cricket_predictor.modeling.t20 import T20ModelBundle, predict_t20
 
 
@@ -141,7 +142,15 @@ def predict_live_t20(
 ) -> InningsTotalPrediction:
     """Predict a first-innings total with calibrated uncertainty outputs."""
     frame = build_live_t20_feature_frame(request, bundle)
-    prediction = predict_t20(bundle, frame).iloc[0]
+    portable_root = getattr(bundle, "portable_root", None)
+    if portable_root is None:
+        prediction = predict_t20(bundle, frame).iloc[0]
+    else:
+        prediction = predict_t20_portable_streaming(
+            portable_root,
+            frame,
+            verify=False,
+        ).iloc[0]
     return InningsTotalPrediction(
         format=CricketFormat.T20,
         point_prediction=float(prediction["point_prediction"]),

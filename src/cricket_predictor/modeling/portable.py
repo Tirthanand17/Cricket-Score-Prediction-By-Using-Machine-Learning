@@ -318,6 +318,39 @@ def predict_t20_portable_streaming(
     return apply_interval_calibration(output, _calibration_from_manifest(manifest))
 
 
+
+def load_t20_portable_serving_bundle(
+    root: Path,
+    *,
+    verify: bool = True,
+) -> T20ModelBundle:
+    """Load portable T20 serving metadata while leaving model shards on disk.
+
+    Component hashes are verified once at startup. Prediction then streams forest
+    trees and quantile models from ``portable_root`` instead of materializing the
+    multi-gigabyte frozen model in memory.
+    """
+    if verify:
+        manifest = verify_t20_portable_bundle(root)
+    else:
+        manifest = json.loads((root / MANIFEST_NAME).read_text(encoding="utf-8"))
+
+    return T20ModelBundle(
+        version=str(manifest["model_version"]),
+        features=list(manifest["features"]),
+        point_models={},
+        ensemble_weights={
+            str(stage): {str(name): float(weight) for name, weight in weights.items()}
+            for stage, weights in manifest["ensemble_weights"].items()
+        },
+        quantile_models={},
+        calibration=_calibration_from_manifest(manifest),
+        context_store=None,
+        player_context_store=None,
+        target_name=str(manifest.get("target_name", "remaining_runs")),
+        portable_root=root,
+    )
+
 def _load_extra_trees_from_portable(
     *,
     root: Path,

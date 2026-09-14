@@ -1,0 +1,126 @@
+{
+  "protocol": "t20-final-holdout-one-shot-v1",
+  "status": "final-historical-holdout-opened",
+  "workflow_run_id": 34806102601,
+  "workflow_head_sha": "dad6545dd9847e1499bd88417daa77029485d863",
+  "final_result_artifact": {
+    "artifact_id": 10333128927,
+    "artifact_name": "t20-final-holdout-34806102601",
+    "artifact_digest": "sha256:993247becc28fc8513471701ba17b61b75214dd0472e3784a2f3820aad31958c",
+    "size_in_bytes": 9213434,
+    "expires_at": "2026-12-13T04:27:18Z"
+  },
+  "frozen_model": {
+    "model_version": "t20-player-live-frozen-20260914T041655Z",
+    "feature_count": 32,
+    "portable_format_version": 2,
+    "portable_package_bytes": 4685356243,
+    "portable_manifest_sha256": "fe94e360793e85c6216cdc4191061f8ba27448a896108214a23ecf64e1a28c64"
+  },
+  "dataset": {
+    "archive_sha256": "966b20e62138fe38e2112935080e29f6c48db3bb5fc15dc6c51cea61079c9391",
+    "dataset_manifest_sha256": "37707889c175add317ff13faffe373bf79baa4e6e49ce65926e06eb395a4d267",
+    "final_holdout_matches": 1142,
+    "final_holdout_rows": 133011,
+    "date_start": "2025-08-03",
+    "date_end": "2026-09-09"
+  },
+  "predictions": {
+    "sha256": "ea15dc21cf7d3ab4ff70e95ae20c69bf248d3364e599b7e63954f060742447b3"
+  },
+  "serving_parity": {
+    "status": "passed",
+    "rows_checked": 133011,
+    "dates_checked": 335,
+    "max_absolute_feature_delta": 0.0,
+    "same_day_history_excluded": true,
+    "future_history_excluded": true
+  },
+  "overall_point_metrics": {
+    "mae": 16.743458437231574,
+    "rmse": 24.030973385112702,
+    "r2": 0.7419499920797317,
+    "median_absolute_error": 11.38887946127565,
+    "p90_absolute_error": 38.72887417756896,
+    "p95_absolute_error": 50.74886836737967,
+    "within_5_runs": 0.26604566539609503,
+    "within_10_runs": 0.4573757057686958,
+    "within_15_runs": 0.5970107735450452,
+    "within_20_runs": 0.7001075099051958,
+    "within_25_runs": 0.7769131876310982,
+    "within_30_runs": 0.8332543924938539
+  },
+  "fixed_checkpoints": {
+    "after_6_overs": {
+      "mae": 21.251501593216133,
+      "rmse": 27.537821770970957,
+      "within_20_runs": 0.5577933450087565,
+      "within_30_runs": 0.7618213660245184,
+      "matches": 1142
+    },
+    "after_10_overs": {
+      "mae": 15.948038312347986,
+      "rmse": 20.50468238989096,
+      "within_20_runs": 0.7056239015817223,
+      "within_30_runs": 0.8690685413005272,
+      "matches": 1138
+    },
+    "after_15_overs": {
+      "mae": 10.121364161698155,
+      "rmse": 12.716664712921627,
+      "within_20_runs": 0.889090909090909,
+      "within_30_runs": 0.9827272727272728,
+      "matches": 1100
+    },
+    "after_18_overs": {
+      "mae": 5.748436756484057,
+      "rmse": 7.243997282686257,
+      "within_20_runs": 0.993439550140581,
+      "within_30_runs": 1.0,
+      "matches": 1067
+    }
+  },
+  "interval_metrics": {
+    "interval_50": {
+      "coverage": 0.4765696070249829,
+      "mean_width": 25.239079687837
+    },
+    "interval_80": {
+      "coverage": 0.7851155167617716,
+      "mean_width": 49.48081532907264
+    },
+    "interval_90": {
+      "coverage": 0.8828066851613776,
+      "mean_width": 65.74166505105912
+    }
+  },
+  "preregistered_targets": {
+    "after_10_overs_within_30_runs": {
+      "minimum": 0.9,
+      "observed": 0.8690685413005272,
+      "met": false
+    },
+    "after_15_overs_within_20_runs": {
+      "minimum": 0.9,
+      "observed": 0.889090909090909,
+      "met": false
+    },
+    "after_18_overs_within_20_runs": {
+      "minimum": 0.9,
+      "observed": 0.993439550140581,
+      "met": true
+    },
+    "interval_90_coverage": {
+      "target_minimum": 0.88,
+      "target_maximum": 0.92,
+      "observed": 0.8828066851613776,
+      "met": true
+    }
+  },
+  "governance": {
+    "post_holdout_model_selection_allowed": false,
+    "generic_90_percent_accuracy_claim_allowed": false,
+    "same_1142_match_holdout_may_be_reused_for_model_selection": false,
+    "future_model_versions_require_a_new_future_holdout_protocol": true
+  }
+}

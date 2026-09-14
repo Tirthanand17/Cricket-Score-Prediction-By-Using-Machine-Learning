@@ -22,6 +22,7 @@ def build_first_innings_historical_priors(
     innings: pd.DataFrame,
     prior_strength: float = 8.0,
     cold_start_score: float = 160.0,
+    allowed_formats: tuple[str, ...] = ("T20", "IT20"),
 ) -> pd.DataFrame:
     """Build priors for each first innings using only matches on earlier dates.
 
@@ -29,12 +30,14 @@ def build_first_innings_historical_priors(
     the same date must not leak information into each other. Entity means are
     shrunk toward the global historical mean to reduce small-sample instability.
     The fixed cold-start value is configuration, not a statistic computed from
-    future matches.
+    future matches. ``allowed_formats`` keeps format-specific histories isolated.
     """
     if prior_strength < 0:
         raise ValueError("prior_strength cannot be negative")
     if cold_start_score <= 0:
         raise ValueError("cold_start_score must be positive")
+    if not allowed_formats:
+        raise ValueError("allowed_formats cannot be empty")
 
     required_match = {"match_id", "date", "format", "venue"}
     required_innings = {
@@ -50,7 +53,7 @@ def build_first_innings_historical_priors(
     _require_columns(innings, required_innings, "innings")
 
     match_meta = matches[["match_id", "date", "format", "venue"]].copy()
-    match_meta = match_meta[match_meta["format"].isin(["T20", "IT20"])]
+    match_meta = match_meta[match_meta["format"].isin(allowed_formats)]
     match_meta["date"] = pd.to_datetime(match_meta["date"], errors="raise").dt.normalize()
 
     first = innings[innings["innings_no"] == 1].copy()

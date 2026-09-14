@@ -47,7 +47,7 @@ class T20PlayerWalkForwardContext:
         *,
         matches: pd.DataFrame,
         deliveries: pd.DataFrame,
-    ) -> "T20PlayerWalkForwardContext":
+    ) -> T20PlayerWalkForwardContext:
         """Build an incremental cursor from normalized T20/IT20 history."""
         frame = _player_delivery_frame(matches=matches, deliveries=deliveries)
         batting_by_date = _daily_batting_deltas(frame)

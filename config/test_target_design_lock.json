@@ -74,6 +74,7 @@
     "prediction_reconstruction": "current_runs + max(0, predicted_remaining_runs)",
     "training_partition": "train",
     "selection_partition": "tuning",
+    "training_weight_policy": "equal_total_weight_per_match",
     "calibration_partition_may_select_point_model": false,
     "candidate_models": {
       "extra_trees": {

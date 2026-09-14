@@ -3,10 +3,30 @@
   "purpose": "College competition evidence for genuinely unseen live cricket innings-total forecasts",
   "prediction_timing": "prediction must be captured before the innings terminal score is known",
   "source_policy": {
-    "live_state_provider": "provider adapter or manually observed official score state",
-    "preferred_live_provider": "sportmonks",
-    "independent_post_match_verification": "cricsheet_when_available_or_recorded_official_scorecard",
-    "provider_identifiers_are_not_assumed_to_equal_cricsheet_ids": true
+    "live_state_provider": "authorized normalized cricket score feed or manually observed official score state",
+    "normalized_feed_protocol": "normalized-cricket-live-feed-v1",
+    "provider_neutral": true,
+    "independent_post_match_verification": "recorded official scorecard or later independent archival verification when available",
+    "provider_identifiers_are_not_assumed_to_equal_model_native_player_ids": true
+  },
+  "primary_checkpoints": {
+    "T20": {
+      "legal_balls": 108,
+      "label": "after_18_overs"
+    },
+    "ODI": {
+      "legal_balls": 270,
+      "label": "after_45_overs"
+    },
+    "TEST": {
+      "legal_balls": 480,
+      "label": "after_80_overs"
+    }
+  },
+  "diagnostic_checkpoints": {
+    "T20": [36, 60, 90, 108],
+    "ODI": [60, 120, 180, 240, 270],
+    "TEST": [120, 240, 360, 480, 600]
   },
   "immutability": {
     "captured_prediction_payload_sha256_required": true,
@@ -35,6 +55,8 @@
   "governance": {
     "live_evaluation_records_must_not_be_used_for_model_tuning_until_a_new_research_generation_is_declared": true,
     "production_models_are_not_changed_by_this_protocol": true,
+    "future_match_context_may_use_only_strictly_prior_history": true,
+    "context_refresh_does_not_retrain_or_reselect_models": true,
     "existing_spent_holdouts_remain_spent": true
   }
 }

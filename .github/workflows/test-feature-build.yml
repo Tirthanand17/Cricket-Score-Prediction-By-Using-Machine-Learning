@@ -1,0 +1,134 @@
+name: test-feature-build
+
+on:
+  push:
+    branches: [feature/test-historical-research]
+    paths:
+      - "config/RUN_TEST_FEATURE_BUILD.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-feature-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PYTHONUNBUFFERED: "1"
+      SNAPSHOT_ID: test-features-${{ github.run_id }}
+      RAW_ROOT: data/raw/cricsheet
+      DATA_DIR: data/processed/test-features-${{ github.run_id }}
+      FEATURE_DIR: data/features/test-research-${{ github.run_id }}
+      SOURCE_PROFILE: reports/test_source_profile.json
+      SNAPSHOT_LOCK: config/cricsheet_test_snapshot_lock.json
+      SPLIT_LOCK: config/test_split_lock.json
+      DESIGN_LOCK: config/test_target_design_lock.json
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Confirm feature-build trigger marker
+        run: test "$(cat config/RUN_TEST_FEATURE_BUILD.txt)" = "RUN-ONCE-TEST-FEATURE-BUILD-1"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          python -m pip check
+
+      - name: Validate frozen design and feature code
+        run: |
+          ruff check \
+            src/cricket_predictor/features/test_first_innings.py \
+            scripts/build_test_research_features.py \
+            scripts/verify_test_target_design_lock.py \
+            tests/unit/test_test_first_innings_features.py \
+            tests/unit/test_test_target_design_lock.py
+          pytest -q \
+            tests/unit/test_test_first_innings_features.py \
+            tests/unit/test_test_target_design_lock.py \
+            tests/unit/test_test_research_locks.py
+          python scripts/verify_test_target_design_lock.py \
+            --split-lock "$SPLIT_LOCK" \
+            --design-lock "$DESIGN_LOCK"
+
+      - name: Materialize exact locked Test source
+        run: |
+          python scripts/download_cricsheet.py \
+            --dataset test \
+            --output-root "$RAW_ROOT" \
+            --snapshot-id "$SNAPSHOT_ID" \
+            --lock-file "$SNAPSHOT_LOCK" \
+            --extract
+
+      - name: Build exact normalized Test dataset
+        run: |
+          python scripts/build_dataset.py \
+            --extracted-dir "$RAW_ROOT/test/$SNAPSHOT_ID/extracted" \
+            --output-dir "$DATA_DIR" \
+            --match-types Test
+
+      - name: Reproduce source profile and verify locks
+        run: |
+          python scripts/profile_test_dataset.py \
+            --data-dir "$DATA_DIR" \
+            --output "$SOURCE_PROFILE"
+          python scripts/verify_test_research_locks.py \
+            --source-manifest "$RAW_ROOT/test/$SNAPSHOT_ID/source_manifest.json" \
+            --profile "$SOURCE_PROFILE" \
+            --snapshot-lock "$SNAPSHOT_LOCK" \
+            --split-lock "$SPLIT_LOCK"
+
+      - name: Build pre-final checkpoint feature partitions
+        run: |
+          python scripts/build_test_research_features.py \
+            --data-dir "$DATA_DIR" \
+            --split-lock "$SPLIT_LOCK" \
+            --design-lock "$DESIGN_LOCK" \
+            --output-dir "$FEATURE_DIR"
+
+      - name: Verify final holdout was not materialized
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          manifest = json.loads(
+              Path(os.environ["FEATURE_DIR"], "feature_manifest.json").read_text(encoding="utf-8")
+          )
+          if manifest["final_holdout_opened"] is not False:
+              raise SystemExit("Test final holdout was opened during feature build")
+          if manifest["final_holdout_labels_materialized"] is not False:
+              raise SystemExit("Test final labels were materialized during feature build")
+          if set(manifest["partitions"]) != {"train", "tuning", "calibration"}:
+              raise SystemExit("unexpected Test feature partitions")
+          print("test_feature_build_gate=passed")
+          print("final_holdout_opened=false")
+          PY
+
+      - name: Preserve Test feature evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-feature-build-${{ github.run_id }}
+          retention-days: 90
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            data/features/test-research-${{ github.run_id }}/feature_manifest.json
+            reports/test_source_profile.json
+            data/raw/cricsheet/test/${{ env.SNAPSHOT_ID }}/source_manifest.json
+            data/processed/test-features-${{ github.run_id }}/dataset_manifest.json
+            config/cricsheet_test_snapshot_lock.json
+            config/test_split_lock.json
+            config/test_target_design_lock.json

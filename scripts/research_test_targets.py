@@ -121,7 +121,10 @@ def build_target_research(
 
     result = {
         "protocol": "test-pre-final-target-research-v1",
-        "scope": "train+tuning+calibration only; final holdout excluded before label materialization",
+        "scope": (
+            "train+tuning+calibration only; final holdout excluded before "
+            "label materialization"
+        ),
         "source_matches_pre_final": int(len(pre_final)),
         "first_innings": int(len(first)),
         "final_holdout_opened": False,

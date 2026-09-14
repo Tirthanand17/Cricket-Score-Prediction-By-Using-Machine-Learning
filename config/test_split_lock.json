@@ -1,0 +1,87 @@
+{
+  "protocol": "test-chronological-split-v1",
+  "created_before_score_target_inspection": true,
+  "created_before_model_training": true,
+  "created_before_final_holdout_open": true,
+  "source": {
+    "dataset": "test",
+    "archive": "tests_json.zip",
+    "archive_sha256": "6be466e44c109f5e6cb73577ae078f81bdbec786240081512f0e6e33cd1004f2",
+    "profile_workflow_run_id": 34812460582,
+    "profile_artifact_id": 10334694905,
+    "profile_artifact_digest": "sha256:9b6591ef744042063cd59b9cfa7738842691d23060993c2f760a08ab3b7b0a97"
+  },
+  "dataset_metadata": {
+    "matches": 918,
+    "unique_start_dates": 822,
+    "date_start": "2001-12-19",
+    "latest_match_end_date": "2026-08-30",
+    "balls_per_over": 6,
+    "male_matches": 894,
+    "female_matches": 24,
+    "team_type": "international",
+    "missing_scheduled_overs": 918,
+    "missing_scheduled_balls": 918,
+    "match_days_recorded_counts": {
+      "2": 9,
+      "3": 142,
+      "4": 300,
+      "5": 466,
+      "6": 1
+    }
+  },
+  "split_policy": {
+    "method": "chronological whole-match split with same-start-date grouping",
+    "labels_used_to_choose_boundaries": false,
+    "fractions": {
+      "train": 0.65,
+      "tuning": 0.15,
+      "calibration": 0.10,
+      "final_holdout": 0.10
+    }
+  },
+  "splits": {
+    "train": {
+      "matches": 597,
+      "date_start": "2001-12-19",
+      "date_end": "2018-08-09"
+    },
+    "tuning": {
+      "matches": 138,
+      "date_start": "2018-08-18",
+      "date_end": "2022-03-08"
+    },
+    "calibration": {
+      "matches": 92,
+      "date_start": "2022-03-12",
+      "date_end": "2024-08-15"
+    },
+    "final_holdout": {
+      "matches": 91,
+      "date_start": "2024-08-21",
+      "date_end": "2026-08-27",
+      "opened": false,
+      "score_labels_inspected": false,
+      "model_predictions_generated": false
+    }
+  },
+  "target_status": {
+    "score_target_locked": false,
+    "declaration_policy_locked": false,
+    "checkpoint_policy_locked": false,
+    "model_training_allowed": false
+  },
+  "known_constraints": {
+    "multi_innings_format": true,
+    "declaration_aware_target_required": true,
+    "precise_delivery_day_or_session_available_from_current_parser": false,
+    "generic_accuracy_claim_allowed": false
+  },
+  "governance": {
+    "final_holdout_may_be_used_for_target_selection": false,
+    "final_holdout_may_be_used_for_model_selection": false,
+    "final_holdout_may_be_opened_before_preregistration": false,
+    "same_start_date_history_allowed": false,
+    "future_history_allowed": false
+  }
+}

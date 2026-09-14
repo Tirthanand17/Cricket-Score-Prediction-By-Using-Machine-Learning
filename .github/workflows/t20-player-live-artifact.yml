@@ -75,38 +75,7 @@ jobs:
             --model-output "$MODEL_OUTPUT" \
             --report-output "$REPORT_OUTPUT"
 
-      - name: Verify artifact contract without opening final test
-        run: |
-          python - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          from cricket_predictor.features.t20 import T20_PLAYER_LIVE_FEATURES
-          from cricket_predictor.modeling.t20 import QUANTILES, load_t20_bundle
-
-          bundle = load_t20_bundle(Path(os.environ["MODEL_OUTPUT"]))
-          report = json.loads(Path(os.environ["REPORT_OUTPUT"]).read_text(encoding="utf-8"))
-          if bundle.features != list(T20_PLAYER_LIVE_FEATURES):
-              raise SystemExit("artifact feature contract drifted from frozen candidate")
-          if set(bundle.point_models) != {"extra_trees"}:
-              raise SystemExit("artifact point-model contract drifted")
-          if sorted(bundle.quantile_models) != list(QUANTILES):
-              raise SystemExit("artifact quantile contract drifted")
-          if bundle.calibration is None:
-              raise SystemExit("artifact is missing interval calibration")
-          if bundle.context_store is not None or bundle.player_context_store is not None:
-              raise SystemExit("date-scoped serving context must remain external to model artifact")
-          if report["hidden_test_matches"] != 1142:
-              raise SystemExit("hidden final-test match count drifted")
-          if "final holdout not predicted" not in report["scope"]:
-              raise SystemExit("artifact report does not preserve holdout policy")
-          print(f"verified_model_version={bundle.version}")
-          print(f"verified_feature_count={len(bundle.features)}")
-          print(f"verified_hidden_test_matches={report['hidden_test_matches']}")
-          PY
-
-      - name: Write artifact summary
+      - name: Write training summary
         if: always()
         run: |
           python - <<'PY'
@@ -117,7 +86,7 @@ jobs:
           report_path = Path(os.environ["REPORT_OUTPUT"])
           summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
           lines = [
-              "# Frozen T20 Player-Live Artifact",
+              "# Frozen T20 Player-Live Artifact Training",
               "",
               "Final 1,142-match holdout was not predicted by this workflow.",
               "",
@@ -138,8 +107,7 @@ jobs:
           summary.write_text("\n".join(lines), encoding="utf-8")
           PY
 
-      - name: Upload frozen candidate artifacts
-        if: always()
+      - name: Preserve frozen candidate artifacts immediately after training
         uses: actions/upload-artifact@v4
         with:
           name: t20-player-live-artifact-${{ github.run_id }}
@@ -153,3 +121,70 @@ jobs:
             config/cricsheet_t20_snapshot_lock.json
             data/raw/cricsheet/t20i/${{ env.SNAPSHOT_ID }}/source_manifest.json
             data/processed/t20-player-live-artifact/dataset_manifest.json
+
+  verify:
+    needs: train
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install project
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Download frozen candidate artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: t20-player-live-artifact-${{ github.run_id }}
+          path: frozen-artifact
+
+      - name: Verify artifact contract without opening final test
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          from cricket_predictor.features.t20 import T20_PLAYER_LIVE_FEATURES
+          from cricket_predictor.modeling.t20 import QUANTILES, load_t20_bundle
+
+          root = Path("frozen-artifact")
+          model_path = root / "models/t20-player-live/model.joblib"
+          report_path = root / "reports/t20_player_live_artifact.json"
+          bundle = load_t20_bundle(model_path)
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          if bundle.features != list(T20_PLAYER_LIVE_FEATURES):
+              raise SystemExit("artifact feature contract drifted from frozen candidate")
+          if set(bundle.point_models) != {"extra_trees"}:
+              raise SystemExit("artifact point-model contract drifted")
+          if sorted(bundle.quantile_models) != list(QUANTILES):
+              raise SystemExit("artifact quantile contract drifted")
+          if bundle.calibration is None:
+              raise SystemExit("artifact is missing interval calibration")
+          if bundle.context_store is not None or bundle.player_context_store is not None:
+              raise SystemExit("date-scoped serving context must remain external to model artifact")
+          if report["hidden_test_matches"] != 1142:
+              raise SystemExit("hidden final-test match count drifted")
+          if "final holdout not predicted" not in report["scope"]:
+              raise SystemExit("artifact report does not preserve holdout policy")
+          print(f"verified_model_version={bundle.version}")
+          print(f"verified_feature_count={len(bundle.features)}")
+          print(f"verified_hidden_test_matches={report['hidden_test_matches']}")
+          PY
+
+      - name: Write verification summary
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          # Frozen T20 Player-Live Artifact Verification
+
+          Artifact deserialization and frozen-contract checks passed.
+          The final 1,142-match chronological holdout remains unopened.
+          EOF

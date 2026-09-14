@@ -1,0 +1,198 @@
+name: odi-calibration-gate
+
+on:
+  push:
+    branches: [feature/odi-historical-research]
+    paths:
+      - "config/RUN_ODI_CALIBRATION_GATE.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: odi-calibration-gate
+  cancel-in-progress: true
+
+jobs:
+  calibrate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      PYTHONUNBUFFERED: "1"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+      SNAPSHOT_ID: odi-calibration-${{ github.run_id }}
+      RAW_ROOT: data/raw/cricsheet
+      DATA_DIR: data/processed/odi-calibration-${{ github.run_id }}
+      FEATURE_DIR: data/features/odi-calibration-${{ github.run_id }}
+      PROFILE_PATH: reports/odi_calibration_source_profile.json
+      REPORT_PATH: reports/odi_calibration_gate.json
+      SNAPSHOT_LOCK: config/cricsheet_odi_snapshot_lock.json
+      SPLIT_LOCK: config/odi_split_lock.json
+      DESIGN_LOCK: config/odi_model_design_lock.json
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          python -m pip check
+
+      - name: Validate locked ODI calibration code
+        run: |
+          ruff check \
+            src/cricket_predictor/features/history.py \
+            src/cricket_predictor/features/odi.py \
+            src/cricket_predictor/features/odi_player_history.py \
+            src/cricket_predictor/modeling/odi.py \
+            src/cricket_predictor/modeling/odi_calibration.py \
+            src/cricket_predictor/modeling/odi_evaluate.py \
+            scripts/build_odi_research_features.py \
+            scripts/calibrate_odi_selected_model.py \
+            tests/unit/test_odi_calibration.py \
+            tests/unit/test_odi_features.py \
+            tests/unit/test_odi_player_history.py \
+            tests/unit/test_odi_modeling.py
+          pytest -q \
+            tests/unit/test_odi_calibration.py \
+            tests/unit/test_odi_features.py \
+            tests/unit/test_odi_player_history.py \
+            tests/unit/test_odi_history_features.py \
+            tests/unit/test_odi_evaluate.py \
+            tests/unit/test_odi_modeling.py \
+            tests/unit/test_odi_research_locks.py
+
+      - name: Materialize exact locked ODI source
+        run: |
+          python scripts/download_cricsheet.py \
+            --dataset odi \
+            --output-root "$RAW_ROOT" \
+            --snapshot-id "$SNAPSHOT_ID" \
+            --lock-file "$SNAPSHOT_LOCK" \
+            --extract
+
+      - name: Build exact normalized ODI dataset
+        run: |
+          python scripts/build_dataset.py \
+            --extracted-dir "$RAW_ROOT/odi/$SNAPSHOT_ID/extracted" \
+            --output-dir "$DATA_DIR" \
+            --match-types ODI
+
+      - name: Reproduce and verify locked ODI metadata
+        run: |
+          python scripts/profile_odi_dataset.py \
+            --data-dir "$DATA_DIR" \
+            --output "$PROFILE_PATH"
+          python scripts/verify_odi_research_locks.py \
+            --source-manifest "$RAW_ROOT/odi/$SNAPSHOT_ID/source_manifest.json" \
+            --profile "$PROFILE_PATH" \
+            --snapshot-lock "$SNAPSHOT_LOCK" \
+            --split-lock "$SPLIT_LOCK"
+
+      - name: Build pre-final feature partitions only
+        run: |
+          python scripts/build_odi_research_features.py \
+            --data-dir "$DATA_DIR" \
+            --split-lock "$SPLIT_LOCK" \
+            --output-dir "$FEATURE_DIR"
+
+      - name: Run frozen ODI calibration gate
+        run: |
+          python scripts/calibrate_odi_selected_model.py \
+            --feature-dir "$FEATURE_DIR" \
+            --split-lock "$SPLIT_LOCK" \
+            --design-lock "$DESIGN_LOCK" \
+            --output "$REPORT_PATH"
+
+      - name: Verify calibration governance
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(Path(os.environ["REPORT_PATH"]).read_text(encoding="utf-8"))
+          if report["design_protocol"] != "odi-selected-design-v1":
+              raise SystemExit("wrong ODI design lock used")
+          if report["point_model_hyperparameters_changed"] is not False:
+              raise SystemExit("ODI point hyperparameters changed during calibration")
+          if report["point_model_feature_contract_changed"] is not False:
+              raise SystemExit("ODI feature contract changed during calibration")
+          if report["calibration_used_to_change_point_model"] is not False:
+              raise SystemExit("ODI calibration altered point model")
+          if report["calibration_split"]["target_values_used_to_choose_boundary"] is not False:
+              raise SystemExit("ODI calibration boundary used target values")
+          if report["final_holdout_opened"] is not False:
+              raise SystemExit("ODI final holdout was opened")
+          if report["final_holdout_predictions_generated"] is not False:
+              raise SystemExit("ODI final holdout predictions were generated")
+          print("odi_calibration_governance=passed")
+          print(f"ready_for_final_preregistration={report['readiness']['ready_for_final_preregistration']}")
+          print("final_holdout_opened=false")
+          print("final_holdout_predictions_generated=false")
+          PY
+
+      - name: Write calibration summary
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(Path(os.environ["REPORT_PATH"]).read_text(encoding="utf-8"))
+          split = report["calibration_split"]
+          point = report["point_metrics"]["calibration_check"]
+          macro = report["interval_macro"]
+          readiness = report["readiness"]
+          lines = [
+              "# ODI calibration gate",
+              "",
+              f"- Calibration boundary: **{split['boundary_date']}**",
+              f"- Calibration fit matches: {split['fit_matches']}",
+              f"- Calibration check matches: {split['check_matches']}",
+              f"- Check mean checkpoint MAE: **{point['mean_checkpoint_mae']:.4f}**",
+              f"- Check overall MAE: **{point['overall']['mae']:.4f}**",
+              f"- 50% macro interval coverage: {macro['50']['macro_coverage']:.2%}",
+              f"- 80% macro interval coverage: {macro['80']['macro_coverage']:.2%}",
+              f"- 90% macro interval coverage: **{macro['90']['macro_coverage']:.2%}**",
+              f"- Ready for final preregistration: **{readiness['ready_for_final_preregistration']}**",
+              "- Final holdout opened: false",
+              "",
+              "## Calibration-check fixed checkpoints",
+          ]
+          for label, values in point["checkpoints"].items():
+              coverage = report["interval_check"][label]["90"]["coverage"]
+              width = report["interval_check"][label]["90"]["mean_width"]
+              lines.append(
+                  f"- {label}: point MAE {values['mae']:.4f}; "
+                  f"90% coverage {coverage:.2%}; mean 90% width {width:.2f}"
+              )
+          Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text("\n".join(lines), encoding="utf-8")
+          PY
+
+      - name: Preserve ODI calibration evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: odi-calibration-gate-${{ github.run_id }}
+          retention-days: 90
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            reports/odi_calibration_gate.json
+            reports/odi_calibration_source_profile.json
+            data/features/odi-calibration-${{ github.run_id }}/feature_manifest.json
+            data/raw/cricsheet/odi/${{ env.SNAPSHOT_ID }}/source_manifest.json
+            data/processed/odi-calibration-${{ github.run_id }}/dataset_manifest.json
+            config/cricsheet_odi_snapshot_lock.json
+            config/odi_split_lock.json
+            config/odi_model_design_lock.json

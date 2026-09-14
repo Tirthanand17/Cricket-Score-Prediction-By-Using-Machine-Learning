@@ -4,8 +4,8 @@ import pandas as pd
 from cricket_predictor.modeling.test_calibration import (
     fit_test_checkpoint_conformal,
     split_test_calibration_partition,
-    test_checkpoint_interval_metrics,
-    test_macro_interval_metrics,
+    test_checkpoint_interval_metrics as checkpoint_interval_metrics,
+    test_macro_interval_metrics as macro_interval_metrics,
 )
 from cricket_predictor.modeling.test_evaluate import TEST_CHECKPOINTS
 
@@ -73,12 +73,12 @@ def test_checkpoint_conformal_produces_nested_intervals_and_macro_metrics() -> N
         assert corrections[50] <= corrections[80] <= corrections[90]
         assert calibration.fit_examples[label] == 30
 
-    metrics = test_checkpoint_interval_metrics(
+    metrics = checkpoint_interval_metrics(
         frame=frame,
         predictions=predictions,
         calibration=calibration,
     )
-    macro = test_macro_interval_metrics(metrics)
+    macro = macro_interval_metrics(metrics)
 
     for label in TEST_CHECKPOINTS:
         assert metrics[label]["50"]["coverage"] <= metrics[label]["80"]["coverage"]

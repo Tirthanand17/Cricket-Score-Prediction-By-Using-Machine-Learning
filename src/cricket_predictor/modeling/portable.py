@@ -74,7 +74,10 @@ def save_t20_portable_bundle(bundle: T20ModelBundle, root: Path) -> Path:
     calibration: dict[str, Any] | None = None
     if bundle.calibration is not None:
         calibration = {
-            "offsets": {str(level): float(value) for level, value in bundle.calibration.offsets.items()},
+            "offsets": {
+                str(level): float(value)
+                for level, value in bundle.calibration.offsets.items()
+            },
             "calibration_rows": int(bundle.calibration.calibration_rows),
         }
 
@@ -182,7 +185,10 @@ def load_t20_portable_bundle(root: Path, *, verify: bool = True) -> T20ModelBund
     calibration = None
     if calibration_data is not None:
         calibration = IntervalCalibration(
-            offsets={int(level): float(value) for level, value in calibration_data["offsets"].items()},
+            offsets={
+                int(level): float(value)
+                for level, value in calibration_data["offsets"].items()
+            },
             calibration_rows=int(calibration_data["calibration_rows"]),
         )
 

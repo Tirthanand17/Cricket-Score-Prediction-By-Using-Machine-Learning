@@ -15,12 +15,13 @@ The original notebook and presentation are preserved as the early prototype. The
 - FastAPI serving endpoints
 - one unified prediction endpoint
 - runtime-readiness reporting
-- Next.js runtime, accuracy-evidence and prediction pages
+- Next.js runtime, historical-accuracy, prospective-live-evidence and prediction pages
 - automated Python and frontend CI
 - checksum-verifiable production artifacts
 - a public educational model-artifact release
 - a development-only next-generation ODI benchmark
 - one-command Windows preparation and live-demo launch scripts
+- prospective real-match evaluation with immutable timestamped/hash-verified predictions
 
 No user-facing prediction feature is intentionally hidden for the college project. The research evidence files marked as frozen/spent preserve scientific validity; they do **not** disable the application.
 
@@ -43,7 +44,7 @@ For the strongest college demonstration, show the validated late-innings checkpo
 
 ```mermaid
 flowchart LR
-    A[Cricsheet historical data] --> B[Normalization + validation]
+    A[Historical cricket data] --> B[Normalization + validation]
     B --> C[Leakage-safe chronological features]
     C --> D1[T20 model + player context]
     C --> D2[ODI model + context]
@@ -58,6 +59,12 @@ flowchart LR
     D1 --> I[Reproducibility / artifact evidence]
     D2 --> I
     D3 --> I
+    J[Real live first-innings snapshot] --> K[Normalized legal-ball adapter]
+    K --> E
+    E --> L[Immutable prospective journal]
+    L --> M[Attach verified final score once]
+    M --> N[Live MAE / RMSE / tolerance / interval coverage]
+    N --> O[Live-evaluation dashboard]
 ```
 
 The current implementation/evidence map is in [`docs/PROJECT_COMPLETION_REPORT.md`](docs/PROJECT_COMPLETION_REPORT.md). [`docs/RESEARCH_AND_ARCHITECTURE.md`](docs/RESEARCH_AND_ARCHITECTURE.md) is retained as the original research/design roadmap, so some of its future-tense planning language describes the project before the implementation was completed.
@@ -75,8 +82,45 @@ Primary routes:
 - `POST /v1/predict/t20/innings-total`
 - `POST /v1/predict/odi/innings-total`
 - `POST /v1/predict/test/innings-total`
+- `POST /v1/live-evaluation/capture` — capture an already-built live request before the result is known
+- `POST /v1/live-evaluation/capture-normalized` — derive model features from chronological normalized deliveries and capture the prediction
+- `POST /v1/live-evaluation/{record_id}/resolve` — attach the terminal first-innings score exactly once
+- `GET /v1/live-evaluation/records`
+- `GET /v1/live-evaluation/summary`
 
 The Test model accepts only its validated legal-ball checkpoints: 120, 240, 360, 480 and 600 legal balls.
+
+## Prospective real-match accuracy evaluation
+
+Historical holdouts remain the frozen research evidence. The project now also supports **prospective evaluation on genuinely unseen matches**.
+
+During a real first innings, save a normalized chronological ball-by-ball snapshot immediately after a legal delivery and capture it:
+
+```bash
+python scripts/live_evaluation_cli.py capture-normalized --snapshot live_snapshot.json
+```
+
+The API derives the same rolling features used by historical training, calls the existing frozen production model, then stores the prediction with a server timestamp and SHA-256 digest. The same fixture/format/checkpoint cannot be captured twice.
+
+After the first innings finishes, attach the verified terminal score once:
+
+```bash
+python scripts/live_evaluation_cli.py resolve \
+  --record-id <record-id> \
+  --actual-total 184 \
+  --outcome-source official-scorecard \
+  --outcome-reference <match-reference>
+```
+
+Then inspect live evidence at `/live-evaluation` or run:
+
+```bash
+python scripts/live_evaluation_cli.py summary --format T20
+```
+
+The preregistered primary live-evidence threshold is **30 resolved prospective predictions**. Before that, live metrics are explicitly provisional. The live journal is reporting evidence and is not reused to tune the current frozen models.
+
+Full protocol and normalized JSON contract: [`docs/PROSPECTIVE_LIVE_EVALUATION.md`](docs/PROSPECTIVE_LIVE_EVALUATION.md).
 
 ## Run locally
 
@@ -114,6 +158,7 @@ Useful pages:
 
 - `/` — validated historical T20 research dashboard
 - `/accuracy` — verified T20/ODI/Test checkpoint evidence for the college demo
+- `/live-evaluation` — prospective real-match evidence, hashes and live metrics
 - `/runtime` — three-format model readiness
 - `/predict` — unified prediction interface
 
@@ -149,11 +194,15 @@ Historical final holdouts are preserved as audit evidence and are not reused for
 
 The next-generation ODI walk-forward benchmark is therefore correctly recorded as **development-only**. It found an Extra Trees + XGBoost blend with improved development MAE, but it does not overwrite the validated production ODI model without future unseen evidence.
 
+Prospective live records are also kept separate from tuning. This makes the live dashboard defensible competition evidence rather than another hidden development set.
+
 ## College presentation
 
 Use [`docs/COLLEGE_PRESENTATION_GUIDE.md`](docs/COLLEGE_PRESENTATION_GUIDE.md) for a short demo sequence, architecture explanation, key viva answers and the correct interpretation of the metrics.
 
 Use [`docs/COLLEGE_LIVE_DEMO.md`](docs/COLLEGE_LIVE_DEMO.md) for the actual end-to-end classroom run sequence.
+
+Use [`docs/PROSPECTIVE_LIVE_EVALUATION.md`](docs/PROSPECTIVE_LIVE_EVALUATION.md) to explain how future real-match accuracy is proven without data leakage.
 
 Use [`docs/PROJECT_COMPLETION_REPORT.md`](docs/PROJECT_COMPLETION_REPORT.md) for the final implementation checklist and evidence map.
 

@@ -1,0 +1,87 @@
+{
+  "protocol": "odi-production-artifact-record-v1",
+  "status": "production_artifact_built_and_verified",
+  "recorded_at_utc": "2026-09-14T08:30:13Z",
+  "branch": "feature/production-format-integration",
+  "workflow": {
+    "run_id": 34822858068,
+    "job_id": 103908155465,
+    "head_sha": "00419a7dc3768ce1e050f602526f825e7a9580e1",
+    "conclusion": "success"
+  },
+  "artifact": {
+    "id": 10338793529,
+    "name": "odi-production-artifact-34822858068",
+    "size_bytes": 723407686,
+    "digest": "sha256:19dab49407b149a3342d8b0e4376dd45f15ec32715521786b54d69599a1bf667",
+    "expires_at": "2026-12-13T08:27:59Z"
+  },
+  "source": {
+    "dataset": "odi",
+    "source": "Cricsheet",
+    "archive_sha256": "28350ee04a2ee710f959de939eb2240f737e684a2f7f93e00f3c2be26e4f415e",
+    "matches": 3182,
+    "innings": 6303,
+    "deliveries": 1683966,
+    "date_start": "2002-06-27",
+    "date_end": "2026-09-09"
+  },
+  "model": {
+    "version": "odi-extra-trees-validated-v1",
+    "family": "extra_trees",
+    "model_sha256": "52e82449600eb47128831d6781429a895a309701a004bdcaff7356c27f99a842",
+    "design_protocol": "odi-selected-design-v1",
+    "feature_contract": "baseline_plus_player_priors",
+    "feature_count": 31,
+    "target": "remaining_runs",
+    "training_partitions": ["train", "tuning"],
+    "training_matches": 2347,
+    "training_rows_full": 674356,
+    "training_rows_sampled": 110756,
+    "training_stride_balls": 6,
+    "weight_half_life_days": 1095.0,
+    "hyperparameters": {
+      "n_estimators": 300,
+      "min_samples_leaf": 5,
+      "max_depth": 24,
+      "max_features": 0.85,
+      "bootstrap": false,
+      "random_state": 43,
+      "n_jobs": 1
+    }
+  },
+  "context": {
+    "protocol": "odi-serving-context-artifact-v1",
+    "context_before": "2026-09-14",
+    "context_sha256": "4538544935f18aea85d6a1cf4222a548618434f21987787f6ecd83bb26028e4d",
+    "history_policy": "strictly earlier match dates only; same-date and future excluded",
+    "latest_included_match_date": "2026-09-09",
+    "strictly_prior_source_matches": 3182,
+    "batting_team_entities": 27,
+    "bowling_team_entities": 28,
+    "venue_entities": 382,
+    "batting_player_entities": 2572,
+    "bowling_player_entities": 1979,
+    "global_score": 240.10622250157135,
+    "global_batting_rate": 0.7974499973831771,
+    "global_bowling_rate": 0.8341468062611049
+  },
+  "uncertainty": {
+    "source": "frozen preregistered calibration corrections",
+    "checkpoint_overs": [10, 20, 30, 40, 45],
+    "between_checkpoint_policy": "point prediction only; do not interpolate or round calibrated intervals"
+  },
+  "governance": {
+    "calibration_rows_loaded_for_point_model_fitting": false,
+    "final_holdout_rows_loaded_for_point_model_fitting": false,
+    "final_holdout_used_for_model_selection_or_tuning": false,
+    "final_holdout_status": "consumed; not reusable as fresh final evidence",
+    "historical_results_before_context_date_may_update_serving_context": true,
+    "historical_results_before_context_date_may_change_frozen_model_parameters": false,
+    "production_artifact_pair_verified": true
+  },
+  "evidence": {
+    "calibration_workflow_run_id": 34810686968,
+    "final_evaluation_workflow_run_id": 34811582488
+  }
+}

@@ -8,10 +8,12 @@ holdout once and writes an immutable historical evaluation report.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from argparse import ArgumentParser
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -33,12 +35,52 @@ from cricket_predictor.modeling.split import chronological_split
 from cricket_predictor.validation.data_quality import validate_normalized_frames
 
 EXPECTED_FINAL_MATCHES = 1142
+EXPECTED_PROTOCOL = "t20-final-holdout-one-shot-v1"
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _optional_id(value: object) -> str | None:
     if value is None or pd.isna(value):
         return None
     return str(value)
+
+
+def _load_evaluation_lock(path: Path) -> dict[str, Any]:
+    lock = json.loads(path.read_text(encoding="utf-8"))
+    if lock.get("protocol") != EXPECTED_PROTOCOL:
+        raise SystemExit("final evaluation protocol lock is not recognized")
+    if lock.get("created_before_final_holdout_open") is not True:
+        raise SystemExit("final evaluation lock is not marked as preregistered")
+    if int(lock.get("final_holdout_expected_matches", -1)) != EXPECTED_FINAL_MATCHES:
+        raise SystemExit("final evaluation lock match count drifted")
+    if lock.get("post_holdout_model_selection_allowed") is not False:
+        raise SystemExit("final evaluation lock must forbid post-holdout model selection")
+    if lock.get("generic_90_percent_accuracy_claim_allowed") is not False:
+        raise SystemExit("final evaluation lock must forbid generic 90% accuracy claims")
+    return lock
+
+
+def _verify_locked_artifact(
+    *,
+    manifest: dict[str, Any],
+    evaluation_lock: dict[str, Any],
+) -> None:
+    frozen = evaluation_lock["frozen_artifact"]
+    checks = {
+        "model_version": str(manifest["model_version"]) == str(frozen["model_version"]),
+        "package_bytes": int(manifest["package_bytes"]) == int(frozen["package_bytes"]),
+        "feature_count": len(manifest["features"]) == int(frozen["feature_count"]),
+    }
+    failed = [name for name, passed in checks.items() if not passed]
+    if failed:
+        raise SystemExit(f"frozen artifact does not match preregistration lock: {failed}")
 
 
 def _verify_final_player_parity(
@@ -119,47 +161,50 @@ def _verify_final_player_parity(
     }
 
 
-def _fixed_targets(
+def _evaluate_preregistered_targets(
     *,
-    point: dict[str, float],
+    evaluation_lock: dict[str, Any],
     checkpoints: dict[str, dict[str, float]],
     coverage_90: float,
 ) -> dict[str, object]:
+    targets = evaluation_lock["preregistered_targets"]
     after_10 = checkpoints["after_10_overs"]
     after_15 = checkpoints["after_15_overs"]
     after_18 = checkpoints["after_18_overs"]
+
+    target_10 = float(targets["after_10_overs_within_30_runs"]["minimum"])
+    target_15 = float(targets["after_15_overs_within_20_runs"]["minimum"])
+    target_18 = float(targets["after_18_overs_within_20_runs"]["minimum"])
+    coverage_min = float(targets["interval_90_coverage"]["minimum"])
+    coverage_max = float(targets["interval_90_coverage"]["maximum"])
+
+    value_10 = float(after_10["within_30_runs"])
+    value_15 = float(after_15["within_20_runs"])
+    value_18 = float(after_18["within_20_runs"])
     return {
         "preregistered_before_final_predictions": True,
-        "overall_within_20_runs": {
-            "target": 0.90,
-            "value": float(point["within_20_runs"]),
-            "met": float(point["within_20_runs"]) >= 0.90,
-        },
         "after_10_overs_within_30_runs": {
-            "target": 0.90,
-            "value": float(after_10["within_30_runs"]),
-            "met": float(after_10["within_30_runs"]) >= 0.90,
+            "minimum": target_10,
+            "value": value_10,
+            "met": value_10 >= target_10,
         },
         "after_15_overs_within_20_runs": {
-            "target": 0.90,
-            "value": float(after_15["within_20_runs"]),
-            "met": float(after_15["within_20_runs"]) >= 0.90,
+            "minimum": target_15,
+            "value": value_15,
+            "met": value_15 >= target_15,
         },
         "after_18_overs_within_20_runs": {
-            "target": 0.90,
-            "value": float(after_18["within_20_runs"]),
-            "met": float(after_18["within_20_runs"]) >= 0.90,
+            "minimum": target_18,
+            "value": value_18,
+            "met": value_18 >= target_18,
         },
         "interval_90_coverage": {
-            "target_range": [0.88, 0.92],
+            "target_range": [coverage_min, coverage_max],
             "value": coverage_90,
-            "met": 0.88 <= coverage_90 <= 0.92,
+            "met": coverage_min <= coverage_90 <= coverage_max,
         },
         "generic_90_percent_accuracy_claim_allowed": False,
-        "claim_rule": (
-            "Always name the error tolerance, interval coverage, and innings checkpoint. "
-            "Never describe a tolerance hit rate or interval coverage as generic accuracy."
-        ),
+        "claim_rule": str(evaluation_lock["claim_rule"]),
     }
 
 
@@ -167,6 +212,11 @@ def main() -> None:
     parser = ArgumentParser()
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--portable-model-dir", type=Path, required=True)
+    parser.add_argument(
+        "--evaluation-lock",
+        type=Path,
+        default=Path("config/t20_final_holdout_evaluation_lock.json"),
+    )
     parser.add_argument(
         "--predictions-output",
         type=Path,
@@ -187,11 +237,22 @@ def main() -> None:
     if args.confirmation != "OPEN-1142-FINAL":
         raise SystemExit("final holdout is locked; confirmation token did not match")
 
+    evaluation_lock = _load_evaluation_lock(args.evaluation_lock)
     manifest = verify_t20_portable_bundle(args.portable_model_dir)
+    _verify_locked_artifact(manifest=manifest, evaluation_lock=evaluation_lock)
+
     matches = pd.read_parquet(args.data_dir / "matches.parquet")
     innings = pd.read_parquet(args.data_dir / "innings.parquet")
     deliveries = pd.read_parquet(args.data_dir / "deliveries.parquet")
     validate_normalized_frames(matches=matches, innings=innings, deliveries=deliveries)
+
+    expected_source_matches = int(evaluation_lock["dataset"]["normalized_source_matches"])
+    observed_source_matches = int(matches["match_id"].nunique())
+    if observed_source_matches != expected_source_matches:
+        raise SystemExit(
+            "normalized source match count drifted: "
+            f"expected={expected_source_matches} observed={observed_source_matches}"
+        )
 
     frame = build_t20_first_innings_features(
         matches=matches,
@@ -207,10 +268,9 @@ def main() -> None:
             f"final holdout match count drifted: expected={EXPECTED_FINAL_MATCHES} "
             f"observed={final_matches}"
         )
-    if list(manifest["features"]) != list(
-        feature for feature in manifest["features"] if feature in test.columns
-    ):
-        raise SystemExit("final feature frame does not satisfy frozen model contract")
+    missing_features = sorted(set(manifest["features"]) - set(test.columns))
+    if missing_features:
+        raise SystemExit(f"final feature frame is missing frozen features: {missing_features}")
 
     # This is the last fail-closed gate before the irreversible final predictions.
     parity = _verify_final_player_parity(
@@ -269,15 +329,25 @@ def main() -> None:
     args.predictions_output.parent.mkdir(parents=True, exist_ok=True)
     archived.to_parquet(args.predictions_output, index=False)
 
+    dataset_manifest_path = args.data_dir / "dataset_manifest.json"
+    portable_manifest_path = args.portable_model_dir / "manifest.json"
     coverage_90 = float(interval_90["coverage"])
     report: dict[str, object] = {
         "generated_at_utc": datetime.now(UTC).isoformat(),
         "scope": "one-shot frozen historical T20 final chronological holdout",
         "final_holdout_opened": True,
         "post_holdout_model_selection_allowed": False,
+        "evaluation_protocol": str(evaluation_lock["protocol"]),
+        "evaluation_lock_sha256": _sha256(args.evaluation_lock),
         "model_version": str(manifest["model_version"]),
         "portable_format_version": int(manifest["format_version"]),
+        "portable_manifest_sha256": _sha256(portable_manifest_path),
+        "portable_package_bytes": int(manifest["package_bytes"]),
         "feature_count": len(manifest["features"]),
+        "dataset_manifest_sha256": (
+            _sha256(dataset_manifest_path) if dataset_manifest_path.is_file() else None
+        ),
+        "predictions_sha256": _sha256(args.predictions_output),
         "rows": int(len(test)),
         "matches": final_matches,
         "date_start": str(pd.to_datetime(test["date"]).min().date()),
@@ -290,11 +360,12 @@ def main() -> None:
         "interval_50": interval_50,
         "interval_80": interval_80,
         "interval_90": interval_90,
-        "fixed_targets": _fixed_targets(
-            point=point_report,
+        "fixed_targets": _evaluate_preregistered_targets(
+            evaluation_lock=evaluation_lock,
             checkpoints=checkpoint_report,
             coverage_90=coverage_90,
         ),
+        "preregistration": evaluation_lock,
     }
     args.report_output.parent.mkdir(parents=True, exist_ok=True)
     args.report_output.write_text(

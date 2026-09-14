@@ -15,17 +15,24 @@ from cricket_predictor.modeling.t20 import QUANTILES, T20ModelBundle
 
 FROZEN_POINT_MODEL_NAME = "extra_trees"
 FROZEN_HALF_LIFE_DAYS = 730.0
+FROZEN_TRAINING_JOBS = 1
 
 
 def frozen_point_model() -> ExtraTreesRegressor:
-    """Return the exact Extra Trees point model selected by historical research."""
+    """Return the exact Extra Trees point architecture selected by research.
+
+    Single-thread fitting is an execution-level reproducibility constraint, not a
+    model-selection change. The previous all-core setting reproduced slightly
+    different calibration predictions on independent hosted runners even with the
+    same random seed, so the final pre-holdout artifact is built deterministically.
+    """
     return ExtraTreesRegressor(
         n_estimators=400,
         min_samples_leaf=2,
         max_features=0.85,
         bootstrap=False,
         random_state=43,
-        n_jobs=-1,
+        n_jobs=FROZEN_TRAINING_JOBS,
     )
 
 
@@ -45,7 +52,7 @@ def frozen_quantile_model(alpha: float) -> XGBRegressor:
         reg_alpha=0.08,
         reg_lambda=1.8,
         random_state=42,
-        n_jobs=-1,
+        n_jobs=FROZEN_TRAINING_JOBS,
         tree_method="hist",
     )
 

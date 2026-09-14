@@ -19,6 +19,8 @@ venv/
 !/data/interim/.gitkeep
 /data/processed/*
 !/data/processed/.gitkeep
+/data/live/*
+!/data/live/.gitkeep
 /models/*
 !/models/.gitkeep
 *.parquet

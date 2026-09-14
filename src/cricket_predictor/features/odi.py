@@ -55,6 +55,11 @@ def build_odi_first_innings_features(
     the feature calculations. When ``require_known_full_length`` is true, innings
     that end before the scheduled length without being all out are conservatively
     excluded because their effective innings length is ambiguous for this baseline.
+
+    Historical scorecards can contain a bounded number of post-schedule legal
+    deliveries because of an umpire over miscount. Those post-schedule states are
+    excluded while earlier states remain valid. An overrun larger than one nominal
+    over fails closed as a likely data-contract problem.
     """
     match_cols = [
         "match_id",
@@ -160,8 +165,16 @@ def build_odi_first_innings_features(
     frame["balls_remaining"] = (
         frame["scheduled_balls"].astype(float) - frame["legal_balls"]
     )
-    if (frame["balls_remaining"] < 0).any():
-        raise ValueError("ODI feature rows exceed the match scheduled innings length")
+
+    overrun = -frame["balls_remaining"]
+    excessive_overrun = overrun > frame["balls_per_over"].astype(float)
+    if excessive_overrun.any():
+        bad_ids = sorted(frame.loc[excessive_overrun, "match_id"].astype(str).unique())
+        raise ValueError(
+            "ODI legal-ball count exceeds the schedule by more than one over: "
+            f"{bad_ids[:10]}"
+        )
+    frame = frame[frame["balls_remaining"] >= 0].copy()
 
     frame["progress_fraction"] = (
         frame["legal_balls"] / frame["scheduled_balls"].astype(float)

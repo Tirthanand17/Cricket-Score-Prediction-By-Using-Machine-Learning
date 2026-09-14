@@ -5,7 +5,6 @@ from pathlib import Path
 
 from scripts.verify_next_generation_odi_benchmark_lock import verify
 
-
 ROOT = Path(__file__).resolve().parents[2]
 
 

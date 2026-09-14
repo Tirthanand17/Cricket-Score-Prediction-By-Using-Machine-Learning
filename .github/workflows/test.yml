@@ -3,7 +3,7 @@ name: test
 on:
   workflow_dispatch:
   push:
-    branches: [main, feature/production-format-integration, feature/unified-three-format-runtime]
+    branches: [main, feature/production-format-integration, feature/unified-three-format-runtime, feature/durable-artifact-provisioning]
   pull_request:
     branches: [main]
     types: [opened, ready_for_review, synchronize]

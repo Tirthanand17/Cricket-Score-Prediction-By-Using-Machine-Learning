@@ -12,6 +12,7 @@ from xgboost import XGBRegressor
 from cricket_predictor.modeling.calibration import IntervalCalibration
 from cricket_predictor.modeling.portable import (
     load_t20_portable_bundle,
+    predict_t20_portable_streaming,
     save_t20_portable_bundle,
     verify_t20_portable_bundle,
 )
@@ -57,7 +58,10 @@ def _tiny_bundle() -> T20ModelBundle:
         point_models={"extra_trees": point},
         ensemble_weights=weights,
         quantile_models=quantiles,
-        calibration=IntervalCalibration(offsets={50: 1.0, 80: 2.0, 90: 3.0}, calibration_rows=99),
+        calibration=IntervalCalibration(
+            offsets={50: 1.0, 80: 2.0, 90: 3.0},
+            calibration_rows=99,
+        ),
         context_store=None,
         player_context_store=None,
     )
@@ -89,6 +93,19 @@ def test_portable_round_trip_preserves_predictions(tmp_path: Path) -> None:
     actual = predict_t20(loaded, _prediction_frame())
     np.testing.assert_allclose(actual.to_numpy(), expected.to_numpy(), rtol=1e-6, atol=1e-6)
     assert loaded.calibration == bundle.calibration
+
+
+def test_streaming_portable_prediction_matches_in_memory_bundle(tmp_path: Path) -> None:
+    bundle = _tiny_bundle()
+    frame = _prediction_frame()
+    expected = predict_t20(bundle, frame)
+    root = tmp_path / "portable"
+    save_t20_portable_bundle(bundle, root)
+
+    actual = predict_t20_portable_streaming(root, frame)
+
+    assert list(actual.columns) == list(expected.columns)
+    np.testing.assert_allclose(actual.to_numpy(), expected.to_numpy(), rtol=1e-6, atol=1e-6)
 
 
 def test_portable_verification_detects_tampering(tmp_path: Path) -> None:

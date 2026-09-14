@@ -45,6 +45,9 @@ def production_model_registry() -> dict[CricketFormat, ModelFormatStatus]:
     odi_model_configured = _artifact_configured("ODI_MODEL_PATH")
     odi_context_configured = _artifact_configured("ODI_CONTEXT_PATH")
     odi_ready = odi_model_configured and odi_context_configured
+    test_model_configured = _artifact_configured("TEST_MODEL_PATH")
+    test_context_configured = _artifact_configured("TEST_CONTEXT_PATH")
+    test_ready = test_model_configured and test_context_configured
 
     return {
         CricketFormat.T20: ModelFormatStatus(
@@ -72,13 +75,15 @@ def production_model_registry() -> dict[CricketFormat, ModelFormatStatus]:
         CricketFormat.TEST: ModelFormatStatus(
             format=CricketFormat.TEST,
             research_status="validated_final_holdout_spent",
-            serving_status="integration_pending",
-            serving_ready=False,
-            artifact_env="TEST_MODEL_PATH",
-            artifact_configured=_artifact_configured("TEST_MODEL_PATH"),
+            serving_status="ready" if test_ready else "artifacts_not_configured",
+            serving_ready=test_ready,
+            artifact_env="TEST_MODEL_PATH + TEST_CONTEXT_PATH",
+            artifact_configured=test_ready,
             notes=(
-                "Historical Test model is validated; the final holdout is spent. "
-                "A deployable checkpoint-serving bundle must be frozen separately."
+                "Validated 20-feature Test checkpoint serving contract is implemented. "
+                "Context must be rebuilt strictly before each prediction date; "
+                "predictions and intervals are only served at 20/40/60/80/100-over "
+                "legal-ball checkpoints."
             ),
         ),
     }

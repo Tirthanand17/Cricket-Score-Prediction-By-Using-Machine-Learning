@@ -1,6 +1,6 @@
 {
-  "candidate_id": "t20-player-live-extra-trees-v1",
-  "status": "pre-final-revalidation-required-after-player-prior-parity-fix",
+  "candidate_id": "t20-player-live-extra-trees-v2-asof",
+  "status": "corrected-tuning-confirmed-calibration-pending",
   "dataset_sha256": "966b20e62138fe38e2112935080e29f6c48db3bb5fc15dc6c51cea61079c9391",
   "feature_semantics_revision": "player-priors-strict-asof-before-date-v2",
   "feature_contract": [
@@ -53,6 +53,21 @@
     "fit_partitions": ["train", "tuning"],
     "model_selection_after_lock": false
   },
+  "selection_evidence": {
+    "source": "reports/t20_player_variant_comparison_asof_v2.json",
+    "scope": "archived historical tuning data only; calibration and final holdout untouched",
+    "train_matches": 3100,
+    "tuning_matches": 655,
+    "winner": "global_state_plus_live_plus_player_extra_trees",
+    "runner_up": "global_state_plus_player_extra_trees",
+    "winner_overall_mae": 16.28226986996806,
+    "winner_within_20_runs": 0.7090916247884219,
+    "winner_after_6_overs_mae": 20.918206362883065,
+    "winner_after_10_overs_mae": 15.643265276625346,
+    "runner_up_overall_mae": 16.289329563554944,
+    "runner_up_within_20_runs": 0.7085405377035414,
+    "selection_reason": "lowest tuning MAE, highest tuning within-20, and lower MAE at 6 and 10 overs under corrected strict as-of player priors"
+  },
   "uncertainty": {
     "quantiles": [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95],
     "model": "xgboost_quantile",
@@ -79,7 +94,7 @@
   "final_evaluation": {
     "partition": "hidden-final-test",
     "matches": 1142,
-    "exposure_policy": "one-shot blocked until corrected feature semantics pass tuning, calibration, artifact, and walk-forward parity gates",
+    "exposure_policy": "one-shot blocked until corrected calibration, artifact verification, and walk-forward serving-parity gates pass",
     "metric_definition_locked": true
   }
 }

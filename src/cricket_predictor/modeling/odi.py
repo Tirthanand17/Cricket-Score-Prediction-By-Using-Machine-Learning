@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
@@ -39,6 +40,39 @@ def select_odi_training_rows(
     return selected.reset_index(drop=True)
 
 
+def make_odi_extra_trees_model() -> ExtraTreesRegressor:
+    """Return the frozen Extra Trees configuration selected on ODI tuning."""
+    return ExtraTreesRegressor(
+        n_estimators=300,
+        min_samples_leaf=5,
+        max_depth=24,
+        max_features=0.85,
+        bootstrap=False,
+        random_state=43,
+        n_jobs=1,
+    )
+
+
+def fit_odi_extra_trees(
+    train: pd.DataFrame,
+    *,
+    feature_columns: Sequence[str] = ODI_NUMERIC_FEATURES,
+    half_life_days: float = 1095.0,
+) -> ExtraTreesRegressor:
+    """Fit the frozen Extra Trees candidate against remaining-runs target."""
+    columns = list(feature_columns)
+    _validate_odi_frame(train, feature_columns=columns)
+    current = train["current_runs"].to_numpy(dtype=float)
+    target = train["final_score"].to_numpy(dtype=float) - current
+    if np.any(target < 0):
+        raise ValueError("final ODI score cannot be below current score")
+
+    weights = build_training_sample_weights(train, half_life_days=half_life_days)
+    model = make_odi_extra_trees_model()
+    model.fit(train[columns], target, sample_weight=weights)
+    return model
+
+
 def train_odi_point_models(
     train: pd.DataFrame,
     *,
@@ -68,15 +102,7 @@ def train_odi_point_models(
             n_jobs=1,
             tree_method="hist",
         ),
-        "extra_trees": ExtraTreesRegressor(
-            n_estimators=300,
-            min_samples_leaf=5,
-            max_depth=24,
-            max_features=0.85,
-            bootstrap=False,
-            random_state=43,
-            n_jobs=1,
-        ),
+        "extra_trees": make_odi_extra_trees_model(),
         "hist_gradient_boosting": HistGradientBoostingRegressor(
             learning_rate=0.04,
             max_iter=300,
@@ -91,14 +117,29 @@ def train_odi_point_models(
     return models
 
 
-def predict_odi_point_model(model: Any, frame: pd.DataFrame) -> np.ndarray:
-    """Predict final total by adding non-negative predicted remaining runs."""
-    _validate_odi_frame(frame, require_target=False)
+def predict_odi_feature_model(
+    model: Any,
+    frame: pd.DataFrame,
+    *,
+    feature_columns: Sequence[str] = ODI_NUMERIC_FEATURES,
+) -> np.ndarray:
+    """Predict final ODI total with an explicit numeric feature contract."""
+    columns = list(feature_columns)
+    _validate_odi_frame(frame, require_target=False, feature_columns=columns)
     current = frame["current_runs"].to_numpy(dtype=float)
-    remaining = np.asarray(model.predict(frame[ODI_NUMERIC_FEATURES]), dtype=float)
+    remaining = np.asarray(model.predict(frame[columns]), dtype=float)
     if remaining.shape != current.shape:
         raise ValueError("ODI point model returned an unexpected prediction shape")
     return current + np.maximum(remaining, 0.0)
+
+
+def predict_odi_point_model(model: Any, frame: pd.DataFrame) -> np.ndarray:
+    """Predict final total using the frozen baseline ODI feature contract."""
+    return predict_odi_feature_model(
+        model,
+        frame,
+        feature_columns=ODI_NUMERIC_FEATURES,
+    )
 
 
 def odi_current_rr_baseline(frame: pd.DataFrame) -> np.ndarray:
@@ -133,8 +174,10 @@ def _validate_odi_frame(
     frame: pd.DataFrame,
     *,
     require_target: bool = True,
+    feature_columns: Sequence[str] = ODI_NUMERIC_FEATURES,
 ) -> None:
-    required = set(ODI_NUMERIC_FEATURES) | {"match_id", "date"}
+    columns = list(feature_columns)
+    required = set(columns) | {"match_id", "date", "current_runs"}
     if require_target:
         required.add("final_score")
     missing = sorted(required - set(frame.columns))
@@ -143,7 +186,7 @@ def _validate_odi_frame(
     if frame.empty:
         raise ValueError("ODI model frame is empty")
 
-    numeric_columns = list(ODI_NUMERIC_FEATURES)
+    numeric_columns = list(columns)
     if require_target:
         numeric_columns.append("final_score")
     numeric = frame[numeric_columns].to_numpy(dtype=float)

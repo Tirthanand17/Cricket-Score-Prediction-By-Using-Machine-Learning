@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 CHECKPOINT_OVERS = (20, 40, 60, 80, 100)
+MODEL_TERMINATIONS = ("all_out", "declared")
 
 
 def _quantiles(series: pd.Series) -> dict[str, float]:
@@ -107,10 +108,13 @@ def build_target_profile(
         checkpoints: dict[str, Any] = {}
         for overs in CHECKPOINT_OVERS:
             balls = overs * 6
-            available = int((group["legal_balls"] >= balls).sum())
+            reached = int((group["legal_balls"] >= balls).sum())
+            active_after = int((group["legal_balls"] > balls).sum())
             checkpoints[str(overs)] = {
-                "eligible_matches": available,
-                "fraction": float(available / len(group)),
+                "reached_checkpoint_matches": reached,
+                "reached_checkpoint_fraction": float(reached / len(group)),
+                "active_after_checkpoint_matches": active_after,
+                "active_after_checkpoint_fraction": float(active_after / len(group)),
             }
         return {
             "matches": int(len(group)),
@@ -127,13 +131,18 @@ def build_target_profile(
             "checkpoint_availability": checkpoints,
         }
 
+    model_candidate = first[first["termination"].isin(MODEL_TERMINATIONS)].copy()
     partitions = {
         name: summarize(first[first["partition"] == name])
         for name in ("train", "tuning", "calibration")
     }
+    candidate_partitions = {
+        name: summarize(model_candidate[model_candidate["partition"] == name])
+        for name in ("train", "tuning", "calibration")
+    }
 
     return {
-        "protocol": "test-prefinal-target-profile-v1",
+        "protocol": "test-prefinal-target-profile-v2",
         "scope": "historical Test first innings; train+tuning+calibration only",
         "source_archive_sha256": split_lock["source"]["archive_sha256"],
         "final_holdout_opened": False,
@@ -144,6 +153,16 @@ def build_target_profile(
         "candidate_checkpoint_overs": list(CHECKPOINT_OVERS),
         "overall": summarize(first),
         "partitions": partitions,
+        "model_candidate_population": {
+            "accepted_termination_modes": list(MODEL_TERMINATIONS),
+            "excluded_termination_modes": ["forfeited", "other"],
+            "overall": summarize(model_candidate),
+            "partitions": candidate_partitions,
+            "checkpoint_eligibility_rule": (
+                "first innings must have more legal balls than the checkpoint so that "
+                "the innings is still active immediately after the checkpoint"
+            ),
+        },
         "governance": {
             "final_holdout_may_be_used_for_target_selection": False,
             "generic_accuracy_claim_allowed": False,

@@ -93,7 +93,7 @@ class ProviderSnapshotEnvelope(BaseModel):
     payload: dict[str, Any]
 
     @model_validator(mode="after")
-    def require_live_fixture(self) -> "ProviderSnapshotEnvelope":
+    def require_live_fixture(self) -> ProviderSnapshotEnvelope:
         if not self.observed_live:
             raise ValueError("provider fixture snapshot is not marked live")
         return self

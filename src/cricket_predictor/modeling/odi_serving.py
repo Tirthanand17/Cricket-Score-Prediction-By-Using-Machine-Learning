@@ -11,7 +11,6 @@ import numpy as np
 import pandas as pd
 
 from cricket_predictor.features.odi import ODI_AUGMENTED_NUMERIC_FEATURES
-from cricket_predictor.modeling.odi import predict_odi_feature_model
 from cricket_predictor.modeling.odi_evaluate import ODI_CHECKPOINTS
 
 ODI_INTERVAL_LEVELS = (50, 80, 90)
@@ -60,13 +59,29 @@ def validate_odi_serving_bundle(bundle: ODIModelBundle) -> None:
 
 
 def predict_odi_bundle(bundle: ODIModelBundle, frame: pd.DataFrame) -> np.ndarray:
-    """Return final-score point predictions under the frozen 31-feature contract."""
+    """Return live final-score predictions using only the frozen numeric contract.
+
+    The historical research helper also validates ``match_id`` and ``date``
+    metadata. Those fields are research bookkeeping rather than estimator inputs,
+    so live serving validates the exact numeric feature frame directly instead of
+    fabricating historical identifiers.
+    """
     validate_odi_serving_bundle(bundle)
-    return predict_odi_feature_model(
-        bundle.point_model,
-        frame,
-        feature_columns=bundle.features,
-    )
+    missing = [feature for feature in bundle.features if feature not in frame.columns]
+    if missing:
+        raise ValueError(f"ODI serving frame missing features: {missing}")
+    if frame.empty:
+        raise ValueError("ODI serving frame is empty")
+
+    numeric = frame[bundle.features].to_numpy(dtype=float)
+    if not np.isfinite(numeric).all():
+        raise ValueError("ODI serving frame contains non-finite feature values")
+
+    current = frame["current_runs"].to_numpy(dtype=float)
+    remaining = np.asarray(bundle.point_model.predict(frame[bundle.features]), dtype=float)
+    if remaining.shape != current.shape:
+        raise ValueError("ODI serving model returned an unexpected prediction shape")
+    return current + np.maximum(remaining, 0.0)
 
 
 def odi_checkpoint_label(legal_balls: int) -> str | None:

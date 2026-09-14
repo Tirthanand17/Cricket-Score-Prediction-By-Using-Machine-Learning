@@ -9,8 +9,8 @@ from cricket_predictor.features.test_context_store import TestServingContextStor
 from cricket_predictor.features.test_first_innings import TEST_NUMERIC_FEATURES
 from cricket_predictor.modeling.test_serving import (
     TestModelBundle,
-    test_checkpoint_label,
     validate_test_serving_bundle,
+    validated_test_checkpoint_label,
 )
 from cricket_predictor.service.predictor import PredictionInputError
 from cricket_predictor.service.test_predictor import (
@@ -120,6 +120,6 @@ def test_context_date_mismatch_is_rejected() -> None:
 
 
 def test_checkpoint_mapping_is_exact() -> None:
-    assert test_checkpoint_label(120) == "after_20_overs"
-    assert test_checkpoint_label(600) == "after_100_overs"
-    assert test_checkpoint_label(126) is None
+    assert validated_test_checkpoint_label(120) == "after_20_overs"
+    assert validated_test_checkpoint_label(600) == "after_100_overs"
+    assert validated_test_checkpoint_label(126) is None

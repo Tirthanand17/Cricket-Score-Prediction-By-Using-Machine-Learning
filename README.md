@@ -54,7 +54,7 @@ flowchart LR
     D3 --> I
 ```
 
-More detail: [`docs/RESEARCH_AND_ARCHITECTURE.md`](docs/RESEARCH_AND_ARCHITECTURE.md).
+The current implementation/evidence map is in [`docs/PROJECT_COMPLETION_REPORT.md`](docs/PROJECT_COMPLETION_REPORT.md). [`docs/RESEARCH_AND_ARCHITECTURE.md`](docs/RESEARCH_AND_ARCHITECTURE.md) is retained as the original research/design roadmap, so some of its future-tense planning language describes the project before the implementation was completed.
 
 ## API
 

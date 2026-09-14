@@ -100,8 +100,16 @@ def validate_lock(
     odi_model = _mapping(odi, "model")
     recorded_odi_model = _mapping(odi_record, "model")
     recorded_odi_context = _mapping(odi_record, "context")
-    _require_equal("ODI model SHA", odi_model["model_sha256"], recorded_odi_model["model_sha256"])
-    _require_equal("ODI context SHA", odi_model["context_sha256"], recorded_odi_context["context_sha256"])
+    _require_equal(
+        "ODI model SHA",
+        odi_model["model_sha256"],
+        recorded_odi_model["model_sha256"],
+    )
+    _require_equal(
+        "ODI context SHA",
+        odi_model["context_sha256"],
+        recorded_odi_context["context_sha256"],
+    )
 
     test = _mapping(formats, "TEST")
     test_artifact = _mapping(test_record, "production_artifact")
@@ -142,7 +150,10 @@ def validate_lock(
     for key in prohibited_true:
         if governance.get(key) is not False:
             raise ValueError(f"governance invariant must remain false: {key}")
-    if governance.get("release_assets_must_reconstruct_to_locked_actions_artifact_digest") is not True:
+    reconstruction_required = governance.get(
+        "release_assets_must_reconstruct_to_locked_actions_artifact_digest"
+    )
+    if reconstruction_required is not True:
         raise ValueError("release reconstruction verification must remain required")
 
     return {

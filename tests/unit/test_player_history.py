@@ -9,6 +9,7 @@ from cricket_predictor.features.player_history import (
     BOWLER_PRIOR_DOT_RATE,
     BOWLER_PRIOR_ECONOMY,
     BOWLER_PRIOR_WICKET_RATE,
+    add_player_history_features,
     build_player_daily_priors,
     build_t20_player_context_store,
 )
@@ -171,3 +172,89 @@ def test_player_context_store_matches_daily_prior_contract() -> None:
     assert features["non_striker_prior_strike_rate"] == BATTER_PRIOR_STRIKE_RATE
     assert features["non_striker_prior_boundary_rate"] == BATTER_PRIOR_BOUNDARY_RATE
     assert features["non_striker_prior_experience"] == 0.0
+
+
+def test_non_striker_gets_prior_even_without_batting_on_current_date() -> None:
+    matches = pd.DataFrame(
+        [
+            {"match_id": "old", "date": "2024-01-01", "format": "T20"},
+            {"match_id": "current", "date": "2024-01-03", "format": "T20"},
+        ]
+    )
+    deliveries = pd.DataFrame(
+        [
+            {
+                "match_id": "old",
+                "batter_id": "experienced",
+                "bowler_id": "old-bowler",
+                "is_legal": True,
+                "runs_batter": 6,
+                "runs_total": 6,
+                "byes": 0,
+                "legbyes": 0,
+                "dismissal_kinds": "",
+            },
+            {
+                "match_id": "old",
+                "batter_id": "experienced",
+                "bowler_id": "old-bowler",
+                "is_legal": True,
+                "runs_batter": 4,
+                "runs_total": 4,
+                "byes": 0,
+                "legbyes": 0,
+                "dismissal_kinds": "",
+            },
+            {
+                "match_id": "current",
+                "batter_id": "current-batter",
+                "bowler_id": "current-bowler",
+                "is_legal": True,
+                "runs_batter": 1,
+                "runs_total": 1,
+                "byes": 0,
+                "legbyes": 0,
+                "dismissal_kinds": "",
+            },
+        ]
+    )
+    live = pd.DataFrame(
+        [
+            {
+                "date": "2024-01-03",
+                "batter_id": "current-batter",
+                "non_striker_id": "experienced",
+                "bowler_id": "current-bowler",
+            }
+        ]
+    )
+
+    featured = add_player_history_features(
+        live,
+        matches=matches,
+        deliveries=deliveries,
+    )
+    store = build_t20_player_context_store(
+        matches=matches,
+        deliveries=deliveries,
+        before_date="2024-01-03",
+    )
+    expected = store.features(
+        batter_id="current-batter",
+        non_striker_id="experienced",
+        bowler_id="current-bowler",
+    )
+
+    assert featured.loc[0, "non_striker_prior_strike_rate"] != BATTER_PRIOR_STRIKE_RATE
+    assert np.isclose(
+        featured.loc[0, "non_striker_prior_strike_rate"],
+        expected["non_striker_prior_strike_rate"],
+    )
+    assert np.isclose(
+        featured.loc[0, "non_striker_prior_boundary_rate"],
+        expected["non_striker_prior_boundary_rate"],
+    )
+    assert np.isclose(
+        featured.loc[0, "non_striker_prior_experience"],
+        expected["non_striker_prior_experience"],
+    )

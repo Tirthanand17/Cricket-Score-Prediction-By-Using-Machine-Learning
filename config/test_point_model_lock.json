@@ -1,0 +1,85 @@
+{
+  "protocol": "test-point-model-lock-v1",
+  "created_after_tuning_only_selection": true,
+  "created_before_calibration_residual_inspection": true,
+  "created_before_final_holdout_open": true,
+  "source": {
+    "dataset": "test",
+    "archive": "tests_json.zip",
+    "archive_sha256": "6be466e44c109f5e6cb73577ae078f81bdbec786240081512f0e6e33cd1004f2"
+  },
+  "split_protocol": "test-chronological-split-v1",
+  "target_design_protocol": "test-target-design-v1",
+  "selection_evidence": {
+    "workflow_run_id": 34816142254,
+    "workflow_head_sha": "c62d5f7c995bb8e2e5a409b426d5d0eca990a661",
+    "artifact_id": 10336456600,
+    "artifact_name": "test-point-model-selection-34816142254",
+    "artifact_digest": "sha256:7c45ea19fa95c7560ea493ebe828848c7fb535f7797b082b9f60cf5fdab59c17",
+    "report_protocol": "test-point-model-selection-v1",
+    "training_matches": 592,
+    "training_rows": 2440,
+    "tuning_matches": 138,
+    "tuning_rows": 560,
+    "calibration_metrics_inspected": false,
+    "final_holdout_opened": false,
+    "ranking": [
+      {
+        "model": "extra_trees",
+        "macro_checkpoint_mae": 66.27929463177693,
+        "macro_checkpoint_rmse": 83.09568334311919
+      },
+      {
+        "model": "hist_gradient_boosting",
+        "macro_checkpoint_mae": 71.74690138229272,
+        "macro_checkpoint_rmse": 90.57159551705385
+      },
+      {
+        "model": "xgboost",
+        "macro_checkpoint_mae": 77.84798605608688,
+        "macro_checkpoint_rmse": 95.91987763505746
+      }
+    ],
+    "selected_tuning_checkpoint_mae": {
+      "after_20_overs": 91.80856921784834,
+      "after_40_overs": 75.48245589974498,
+      "after_60_overs": 61.24322691421779,
+      "after_80_overs": 52.65558945577081,
+      "after_100_overs": 50.20663167130279
+    },
+    "selected_tuning_overall": {
+      "mae": 69.36204998863715,
+      "rmse": 88.98015825070905,
+      "r2": 0.46384005935091577
+    }
+  },
+  "point_model": {
+    "family": "extra_trees",
+    "fit_target": "remaining_runs",
+    "prediction_reconstruction": "current_runs + max(0, predicted_remaining_runs)",
+    "training_weight_policy": "equal_total_weight_per_match",
+    "final_fit_partitions": ["train", "tuning"],
+    "hyperparameters": {
+      "n_estimators": 600,
+      "min_samples_leaf": 2,
+      "max_features": 0.9,
+      "random_state": 42,
+      "n_jobs": -1
+    }
+  },
+  "feature_contract": {
+    "protocol": "test-pre-final-checkpoint-features-v1",
+    "numeric_feature_count": 20,
+    "future_information_allowed": false,
+    "same_start_date_history_allowed": false,
+    "declaration_flag_allowed_as_predictor": false,
+    "terminal_reason_allowed_as_predictor": false
+  },
+  "governance": {
+    "calibration_may_change_point_model_family": false,
+    "calibration_may_change_point_model_hyperparameters": false,
+    "calibration_may_change_feature_contract": false,
+    "calibration_may_change_checkpoint_policy": false,
+    "final_holdout_may_select_or_tune_model": false
+  }
+}

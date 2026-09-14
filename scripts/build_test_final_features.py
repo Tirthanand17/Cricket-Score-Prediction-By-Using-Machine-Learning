@@ -53,7 +53,10 @@ def main() -> None:
         raise ValueError("Test historical locks no longer represent a closed final holdout")
     if final_lock["final_holdout"].get("authorized_one_shot_open") is not True:
         raise ValueError("Test final one-shot opening is not preregistered")
-    if final_lock["final_holdout"].get("open_only_after_preopen_artifact_is_built_and_verified") is not True:
+    open_after_preopen = final_lock["final_holdout"].get(
+        "open_only_after_preopen_artifact_is_built_and_verified"
+    )
+    if open_after_preopen is not True:
         raise ValueError("Test final open-order policy drifted")
 
     source_hashes = {

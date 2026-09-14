@@ -79,7 +79,7 @@
   "final_evaluation": {
     "partition": "hidden-final-test",
     "matches": 1142,
-    "exposure_policy": "blocked until corrected feature semantics pass tuning, calibration, artifact, and walk-forward parity gates",
+    "exposure_policy": "one-shot blocked until corrected feature semantics pass tuning, calibration, artifact, and walk-forward parity gates",
     "metric_definition_locked": true
   }
 }

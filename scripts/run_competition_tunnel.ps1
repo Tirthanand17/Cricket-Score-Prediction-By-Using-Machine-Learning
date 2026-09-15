@@ -13,10 +13,6 @@ $DemoScript = Join-Path $PSScriptRoot "run_college_demo.ps1"
 
 New-Item -ItemType Directory -Force -Path $TunnelRoot | Out-Null
 
-if (-not (Get-Command "npx" -ErrorAction SilentlyContinue)) {
-    throw "npx was not found. Install Node.js 20+ and run scripts\prepare_college_demo.ps1 first."
-}
-
 Write-Host "=== Cricket Intelligence · Competition Tunnel ===" -ForegroundColor Cyan
 Write-Host "Starting the verified local model runtime in same-origin proxy mode..." -ForegroundColor Yellow
 
@@ -44,8 +40,8 @@ catch {
     throw "The same-origin API proxy is not ready. $($_.Exception.Message)"
 }
 
-$stdout = Join-Path $TunnelRoot "wrangler.stdout.log"
-$stderr = Join-Path $TunnelRoot "wrangler.stderr.log"
+$stdout = Join-Path $TunnelRoot "tunnel.stdout.log"
+$stderr = Join-Path $TunnelRoot "tunnel.stderr.log"
 $urlFile = Join-Path $TunnelRoot "public_url.txt"
 foreach ($path in @($stdout, $stderr, $urlFile)) {
     if (Test-Path $path) { Remove-Item -Force $path }
@@ -54,18 +50,35 @@ foreach ($path in @($stdout, $stderr, $urlFile)) {
 Write-Host "Starting a temporary HTTPS tunnel..." -ForegroundColor Yellow
 Write-Host "The URL exists only while the tunnel process is running."
 
-$npxCommand = (Get-Command "npx.cmd" -ErrorAction SilentlyContinue)
-if (-not $npxCommand) {
-    $npxCommand = Get-Command "npx" -ErrorAction Stop
+$cloudflaredCommand = Get-Command "cloudflared" -ErrorAction SilentlyContinue
+if ($cloudflaredCommand) {
+    $tunnelMode = "cloudflared"
+    Write-Host "Tunnel transport: installed cloudflared (stable Quick Tunnel path)." -ForegroundColor Green
+    $tunnel = Start-Process -FilePath $cloudflaredCommand.Source -ArgumentList @(
+        "tunnel",
+        "--url",
+        "http://127.0.0.1:3000"
+    ) -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -WindowStyle Hidden
 }
+else {
+    $npxCommand = Get-Command "npx.cmd" -ErrorAction SilentlyContinue
+    if (-not $npxCommand) {
+        $npxCommand = Get-Command "npx" -ErrorAction SilentlyContinue
+    }
+    if (-not $npxCommand) {
+        throw "Neither cloudflared nor npx was found. Install cloudflared, or install Node.js 20+ and run scripts\prepare_college_demo.ps1 first."
+    }
 
-$tunnel = Start-Process -FilePath $npxCommand.Source -ArgumentList @(
-    "--yes",
-    "wrangler@latest",
-    "tunnel",
-    "quick-start",
-    "http://127.0.0.1:3000"
-) -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -WindowStyle Hidden
+    $tunnelMode = "wrangler"
+    Write-Host "Tunnel transport: Wrangler Quick Tunnel fallback." -ForegroundColor Yellow
+    $tunnel = Start-Process -FilePath $npxCommand.Source -ArgumentList @(
+        "--yes",
+        "wrangler@latest",
+        "tunnel",
+        "quick-start",
+        "http://127.0.0.1:3000"
+    ) -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -WindowStyle Hidden
+}
 
 $deadline = (Get-Date).AddSeconds($TunnelStartupSeconds)
 $publicUrl = $null
@@ -74,7 +87,7 @@ while ((Get-Date) -lt $deadline) {
         $combined = @()
         if (Test-Path $stdout) { $combined += Get-Content $stdout -Raw }
         if (Test-Path $stderr) { $combined += Get-Content $stderr -Raw }
-        throw "Tunnel process exited before publishing a URL.`n$($combined -join "`n")"
+        throw "Tunnel process ($tunnelMode) exited before publishing a URL.`n$($combined -join "`n")"
     }
 
     $combined = ""
@@ -90,7 +103,7 @@ while ((Get-Date) -lt $deadline) {
 
 if (-not $publicUrl) {
     Stop-Process -Id $tunnel.Id -Force -ErrorAction SilentlyContinue
-    throw "The tunnel did not publish a URL within $TunnelStartupSeconds seconds. See $stdout and $stderr."
+    throw "The tunnel ($tunnelMode) did not publish a URL within $TunnelStartupSeconds seconds. See $stdout and $stderr."
 }
 
 Write-Host "Verifying the public dashboard and proxied API..." -ForegroundColor Yellow
@@ -118,6 +131,7 @@ Set-Content -Path $urlFile -Value $publicUrl -Encoding UTF8
 
 Write-Host ""
 Write-Host "=== COMPETITION DASHBOARD ONLINE ===" -ForegroundColor Green
+Write-Host "Tunnel:    $tunnelMode"
 Write-Host "Dashboard: $publicUrl/competition" -ForegroundColor Cyan
 Write-Host "Accuracy:  $publicUrl/accuracy"
 Write-Host "Runtime:   $publicUrl/runtime"

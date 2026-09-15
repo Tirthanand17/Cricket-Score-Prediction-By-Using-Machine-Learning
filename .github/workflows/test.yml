@@ -19,6 +19,27 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Validate competition PowerShell scripts
+        shell: pwsh
+        run: |
+          $scripts = @(
+            "scripts/run_college_demo.ps1",
+            "scripts/run_competition_tunnel.ps1"
+          )
+          foreach ($script in $scripts) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              $script,
+              [ref]$tokens,
+              [ref]$errors
+            ) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error $_.Message }
+              exit 1
+            }
+          }
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:

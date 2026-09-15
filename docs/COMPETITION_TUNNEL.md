@@ -29,6 +29,13 @@ This prepares the Python environment, frontend dependencies, exact frozen artifa
 powershell -ExecutionPolicy Bypass -File scripts\run_competition_tunnel.ps1
 ```
 
+The launcher now supports two Quick Tunnel transports without changing the application or model runtime:
+
+- If `cloudflared` is already installed, it uses Cloudflare's standard `cloudflared tunnel --url ...` Quick Tunnel path.
+- Otherwise it falls back to `npx wrangler@latest tunnel quick-start ...`, so a separate Cloudflare account or domain is still not required.
+
+This gives the competition launcher a second transport path if one local tunnel client is unavailable or changes behavior.
+
 The command performs the following checks before giving you a public URL:
 
 - all six required model/context paths exist;

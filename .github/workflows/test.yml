@@ -23,6 +23,7 @@ jobs:
         shell: pwsh
         run: |
           $scripts = @(
+            "scripts/prepare_college_demo.ps1",
             "scripts/run_college_demo.ps1",
             "scripts/run_competition_tunnel.ps1"
           )

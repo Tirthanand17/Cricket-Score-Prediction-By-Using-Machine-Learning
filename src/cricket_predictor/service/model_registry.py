@@ -30,18 +30,23 @@ class ModelFormatStatus:
         return payload
 
 
-def _artifact_configured(env_name: str | None) -> bool:
+def _artifact_configured(
+    env_name: str | None,
+    *,
+    allow_directory: bool = False,
+) -> bool:
     if env_name is None:
         return False
     value = os.getenv(env_name)
     if not value:
         return False
-    return Path(value).is_file()
+    path = Path(value)
+    return path.is_file() or (allow_directory and path.is_dir())
 
 
 def production_model_registry() -> dict[CricketFormat, ModelFormatStatus]:
     """Return the current format integration state without loading model bytes."""
-    t20_configured = _artifact_configured("T20_MODEL_PATH")
+    t20_configured = _artifact_configured("T20_MODEL_PATH", allow_directory=True)
     odi_model_configured = _artifact_configured("ODI_MODEL_PATH")
     odi_context_configured = _artifact_configured("ODI_CONTEXT_PATH")
     odi_ready = odi_model_configured and odi_context_configured
@@ -57,7 +62,11 @@ def production_model_registry() -> dict[CricketFormat, ModelFormatStatus]:
             serving_ready=t20_configured,
             artifact_env="T20_MODEL_PATH",
             artifact_configured=t20_configured,
-            notes="Existing production bundle contract and live API are implemented.",
+            notes=(
+                "Existing production bundle contract and live API are implemented. "
+                "T20_MODEL_PATH may be either the legacy bundle file or the verified "
+                "portable-v2 serving directory."
+            ),
         ),
         CricketFormat.ODI: ModelFormatStatus(
             format=CricketFormat.ODI,

@@ -1,0 +1,36 @@
+services:
+  - type: web
+    name: cricket-intelligence-api
+    runtime: python
+    plan: free
+    region: singapore
+    branch: main
+    autoDeploy: true
+    buildCommand: pip install -e ".[api]"
+    startCommand: uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: LIVE_EVALUATION_DB_PATH
+        value: /tmp/live_evaluation.sqlite3
+      - key: FRONTEND_ORIGIN
+        fromService:
+          name: cricket-intelligence-dashboard
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
+
+  - type: web
+    name: cricket-intelligence-dashboard
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    autoDeploy: true
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    startCommand: npm start -- -H 0.0.0.0 -p $PORT
+    envVars:
+      - key: NEXT_PUBLIC_API_URL
+        fromService:
+          name: cricket-intelligence-api
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL

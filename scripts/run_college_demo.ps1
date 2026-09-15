@@ -1,5 +1,6 @@
 param(
-    [switch]$SkipSmoke
+    [switch]$SkipSmoke,
+    [switch]$SameOriginApiProxy
 )
 
 $ErrorActionPreference = "Stop"
@@ -82,9 +83,15 @@ if (-not $SkipSmoke) {
 
 Write-Host "Starting Next.js frontend..." -ForegroundColor Yellow
 $frontendDir = Join-Path $RepoRoot "frontend"
+if ($SameOriginApiProxy) {
+    $apiEnvironment = "`$env:NEXT_PUBLIC_API_URL='';`n`$env:API_PROXY_TARGET='http://127.0.0.1:8000'"
+}
+else {
+    $apiEnvironment = "`$env:NEXT_PUBLIC_API_URL='http://127.0.0.1:8000';`nRemove-Item Env:API_PROXY_TARGET -ErrorAction SilentlyContinue"
+}
 $frontendCommand = @"
 Set-Location '$($frontendDir.Replace("'", "''"))'
-`$env:NEXT_PUBLIC_API_URL='http://127.0.0.1:8000'
+$apiEnvironment
 npm run dev
 "@
 $frontend = Start-Process -FilePath "powershell.exe" -ArgumentList @(
@@ -97,7 +104,7 @@ Write-Host "Waiting for frontend..." -ForegroundColor Yellow
 $webReady = $false
 for ($i = 0; $i -lt 60; $i++) {
     try {
-        $response = Invoke-WebRequest -Uri "http://127.0.0.1:3000/accuracy" -UseBasicParsing -TimeoutSec 5
+        $response = Invoke-WebRequest -Uri "http://127.0.0.1:3000/competition" -UseBasicParsing -TimeoutSec 5
         if ($response.StatusCode -eq 200) {
             $webReady = $true
             break
@@ -111,17 +118,30 @@ if (-not $webReady) {
     throw "Next.js did not become ready. Check the frontend PowerShell window for the error."
 }
 
+if ($SameOriginApiProxy) {
+    try {
+        $proxyResponse = Invoke-RestMethod -Uri "http://127.0.0.1:3000/v1/runtime/readiness" -TimeoutSec 10
+        if (-not $proxyResponse) {
+            throw "Empty proxy response"
+        }
+        Write-Host "Same-origin API proxy is responding." -ForegroundColor Green
+    }
+    catch {
+        throw "Next.js same-origin API proxy failed. The public tunnel would not reach the model API. $($_.Exception.Message)"
+    }
+}
+
 Write-Host ""
 Write-Host "=== LIVE DEMO READY ===" -ForegroundColor Green
-Write-Host "1. Historical evidence: http://127.0.0.1:3000/accuracy"
-Write-Host "2. Prospective evidence: http://127.0.0.1:3000/live-evaluation"
-Write-Host "3. Runtime readiness: http://127.0.0.1:3000/runtime"
-Write-Host "4. Live prediction:   http://127.0.0.1:3000/predict"
-Write-Host "5. API readiness:     http://127.0.0.1:8000/v1/runtime/readiness"
+Write-Host "1. Competition dashboard: http://127.0.0.1:3000/competition"
+Write-Host "2. Historical evidence:   http://127.0.0.1:3000/accuracy"
+Write-Host "3. Prospective evidence:  http://127.0.0.1:3000/live-evaluation"
+Write-Host "4. Runtime readiness:     http://127.0.0.1:3000/runtime"
+Write-Host "5. Live prediction:       http://127.0.0.1:3000/predict"
+Write-Host "6. API readiness:         http://127.0.0.1:8000/v1/runtime/readiness"
 Write-Host ""
 Write-Host "Live evidence DB: $env:LIVE_EVALUATION_DB_PATH"
 Write-Host "Backend PID: $($backend.Id)"
 Write-Host "Frontend PID: $($frontend.Id)"
 
-Start-Process "http://127.0.0.1:3000/accuracy"
-Start-Process "http://127.0.0.1:3000/live-evaluation"
+Start-Process "http://127.0.0.1:3000/competition"

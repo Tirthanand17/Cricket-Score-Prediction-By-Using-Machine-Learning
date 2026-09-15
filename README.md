@@ -15,13 +15,15 @@ The original notebook and presentation are preserved as the early prototype. The
 - FastAPI serving endpoints
 - one unified prediction endpoint
 - runtime-readiness reporting
-- Next.js runtime, historical-accuracy, prospective-live-evidence and prediction pages
+- Next.js runtime, historical-accuracy, prospective-live-evidence, competition and prediction pages
 - automated Python and frontend CI
-- checksum-verifiable production artifacts
-- a public educational model-artifact release
+- checksum-verifiable production artifacts stored with the private repository
 - a development-only next-generation ODI benchmark
 - one-command Windows preparation and live-demo launch scripts
+- one-command temporary HTTPS competition tunnel backed by the real local models
 - prospective real-match evaluation with immutable timestamped/hash-verified predictions
+
+**Software implementation status: 100% complete for the current college scope.** The only intentionally unfinished item is the prospective evidence count: genuinely future match outcomes must occur before they can be measured.
 
 No user-facing prediction feature is intentionally hidden for the college project. The research evidence files marked as frozen/spent preserve scientific validity; they do **not** disable the application.
 
@@ -65,6 +67,10 @@ flowchart LR
     L --> M[Attach verified final score once]
     M --> N[Live MAE / RMSE / tolerance / interval coverage]
     N --> O[Live-evaluation dashboard]
+    H --> P[Competition dashboard]
+    O --> P
+    G --> P
+    P --> Q[Temporary HTTPS tunnel for classroom demo]
 ```
 
 The current implementation/evidence map is in [`docs/PROJECT_COMPLETION_REPORT.md`](docs/PROJECT_COMPLETION_REPORT.md). [`docs/RESEARCH_AND_ARCHITECTURE.md`](docs/RESEARCH_AND_ARCHITECTURE.md) is retained as the original research/design roadmap, so some of its future-tense planning language describes the project before the implementation was completed.
@@ -92,7 +98,7 @@ The Test model accepts only its validated legal-ball checkpoints: 120, 240, 360,
 
 ## Prospective real-match accuracy evaluation
 
-Historical holdouts remain the frozen research evidence. The project now also supports **prospective evaluation on genuinely unseen matches**.
+Historical holdouts remain the frozen research evidence. The project also supports **prospective evaluation on genuinely unseen matches**.
 
 During a real first innings, save a normalized chronological ball-by-ball snapshot immediately after a legal delivery and capture it:
 
@@ -152,39 +158,54 @@ npm install
 npm run dev
 ```
 
-The frontend uses `NEXT_PUBLIC_API_URL` when supplied and otherwise targets `http://localhost:8000`.
+The frontend uses `NEXT_PUBLIC_API_URL` when supplied and otherwise targets `http://localhost:8000`. Competition tunnel mode uses the same-origin `/v1/*` proxy so only the frontend port needs to be exposed.
 
 Useful pages:
 
+- `/competition` — unified examiner-facing competition dashboard
 - `/` — validated historical T20 research dashboard
-- `/accuracy` — verified T20/ODI/Test checkpoint evidence for the college demo
+- `/accuracy` — verified T20/ODI/Test checkpoint evidence
 - `/live-evaluation` — prospective real-match evidence, hashes and live metrics
 - `/runtime` — three-format model readiness
 - `/predict` — unified prediction interface
 
-## One-command Windows college demo
+## One-command Windows competition demo
 
-Prepare the exact artifacts and contexts once, before presentation day:
+Because the GitHub repository and artifact release are private, authenticate GitHub CLI once on a fresh machine:
+
+```powershell
+gh auth login
+```
+
+Prepare the exact artifacts and contexts once before presentation day:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\prepare_college_demo.ps1
 ```
 
-Then start the complete backend + smoke test + frontend demo with:
+For a local-only classroom run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\run_college_demo.ps1
 ```
 
-The launcher waits for the real API, performs T20/ODI/Test predictions through the unified endpoint and requires `COLLEGE_DEMO_SMOKE=PASS` before it opens the browser.
+For the recommended competition mode with a temporary HTTPS URL:
 
-Detailed instructions: [`docs/COLLEGE_LIVE_DEMO.md`](docs/COLLEGE_LIVE_DEMO.md).
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\run_competition_tunnel.ps1
+```
+
+The launchers wait for the real API, perform T20/ODI/Test smoke predictions, and require the runtime checks to pass before opening the dashboard. Tunnel mode exposes only the Next.js frontend and proxies `/v1/*` back to the real local FastAPI service, so the multi-gigabyte models remain on the laptop.
+
+Detailed instructions: [`docs/COLLEGE_LIVE_DEMO.md`](docs/COLLEGE_LIVE_DEMO.md) and [`docs/COMPETITION_TUNNEL.md`](docs/COMPETITION_TUNNEL.md).
 
 ## Production model artifacts
 
-The verified educational release is:
+The verified educational release is tagged:
 
-[`production-artifacts-2026-09-14-v1`](https://github.com/Tirthanand17/Cricket-Score-Prediction-By-Using-Machine-Learning/releases/tag/production-artifacts-2026-09-14-v1)
+`production-artifacts-2026-09-14-v1`
+
+The repository is now private, so release access follows repository permissions. `scripts/prepare_college_demo.ps1` uses an authenticated GitHub CLI session for private release downloads and never stores a GitHub token in the repository.
 
 T20 is transported as three release parts because the exact source Actions artifact is about 4.69 GB. ODI and Test fit in one part each. Use [`docs/DURABLE_PRODUCTION_ARTIFACTS.md`](docs/DURABLE_PRODUCTION_ARTIFACTS.md) and `scripts/durable_artifact_parts.py` to verify and reconstruct the exact original ZIP bytes.
 
@@ -198,9 +219,11 @@ Prospective live records are also kept separate from tuning. This makes the live
 
 ## College presentation
 
-Use [`docs/COLLEGE_PRESENTATION_GUIDE.md`](docs/COLLEGE_PRESENTATION_GUIDE.md) for a short demo sequence, architecture explanation, key viva answers and the correct interpretation of the metrics.
+Use [`docs/COLLEGE_PRESENTATION_GUIDE.md`](docs/COLLEGE_PRESENTATION_GUIDE.md) for the short demo sequence, architecture explanation, key viva answers and correct interpretation of metrics.
 
-Use [`docs/COLLEGE_LIVE_DEMO.md`](docs/COLLEGE_LIVE_DEMO.md) for the actual end-to-end classroom run sequence.
+Use [`docs/COLLEGE_LIVE_DEMO.md`](docs/COLLEGE_LIVE_DEMO.md) for the local end-to-end classroom run.
+
+Use [`docs/COMPETITION_TUNNEL.md`](docs/COMPETITION_TUNNEL.md) for the recommended private-repo competition mode with a temporary HTTPS URL.
 
 Use [`docs/PROSPECTIVE_LIVE_EVALUATION.md`](docs/PROSPECTIVE_LIVE_EVALUATION.md) to explain how future real-match accuracy is proven without data leakage.
 
@@ -223,4 +246,4 @@ npm run typecheck
 npm run build
 ```
 
-The repository CI runs these checks before integration changes are accepted.
+The repository CI also parses the Windows competition scripts before integration changes are accepted.

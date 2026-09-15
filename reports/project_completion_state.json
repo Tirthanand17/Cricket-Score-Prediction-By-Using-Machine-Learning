@@ -1,0 +1,38 @@
+{
+  "protocol": "academic-project-completion-state-v1",
+  "project": "Cricket Score Prediction using Machine Learning",
+  "status": "software_complete_competition_ready",
+  "repository_visibility": "private",
+  "software_implementation_complete": true,
+  "historical_evaluation_complete": true,
+  "three_format_runtime_complete": true,
+  "competition_dashboard_complete": true,
+  "prospective_live_evaluation_infrastructure_complete": true,
+  "private_artifact_preparation_complete": true,
+  "temporary_https_competition_mode_complete": true,
+  "frozen_models_unchanged_by_completion_seal": true,
+  "validated_implementation_baseline": {
+    "commit": "0cbffc1fd5b0b3bd7db6c75d56b54760c792b0af",
+    "workflow_run_id": 34921752353,
+    "workflow_conclusion": "success",
+    "checks": {
+      "powershell_parser": "success",
+      "ruff": "success",
+      "pytest": "success",
+      "frontend_typecheck": "success",
+      "frontend_build": "success"
+    }
+  },
+  "competition_entrypoint": "/competition",
+  "recommended_windows_launcher": "scripts/run_competition_tunnel.ps1",
+  "private_artifact_preparation": "scripts/prepare_college_demo.ps1",
+  "prospective_primary_claim_min_resolved": 30,
+  "outstanding_items": [
+    {
+      "type": "observational_evidence",
+      "status": "open_by_design",
+      "description": "Accumulate genuinely future unresolved-at-capture match predictions and resolve them after first innings completion."
+    }
+  ],
+  "no_known_missing_software_component": true
+}

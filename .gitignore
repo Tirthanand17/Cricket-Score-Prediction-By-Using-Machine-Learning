@@ -23,6 +23,7 @@ venv/
 !/data/live/.gitkeep
 /models/*
 !/models/.gitkeep
+/demo_assets/
 *.parquet
 *.duckdb
 *.joblib

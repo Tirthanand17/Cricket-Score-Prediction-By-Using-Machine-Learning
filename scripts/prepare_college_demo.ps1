@@ -13,7 +13,9 @@ $Reconstructed = Join-Path $DemoRoot "reconstructed"
 $Extracted = Join-Path $DemoRoot "extracted"
 $ContextRoot = Join-Path $DemoRoot "t20_context_data"
 $VenvPython = Join-Path $RepoRoot ".venv\Scripts\python.exe"
-$ReleaseBase = "https://github.com/Tirthanand17/Cricket-Score-Prediction-By-Using-Machine-Learning/releases/download/production-artifacts-2026-09-14-v1"
+$Repository = "Tirthanand17/Cricket-Score-Prediction-By-Using-Machine-Learning"
+$ReleaseTag = "production-artifacts-2026-09-14-v1"
+$ReleaseBase = "https://github.com/$Repository/releases/download/$ReleaseTag"
 
 Write-Host "=== Cricket Intelligence · College Demo Preparation ===" -ForegroundColor Cyan
 Write-Host "Repository: $RepoRoot"
@@ -64,6 +66,27 @@ finally {
     Pop-Location
 }
 
+function Get-AuthenticatedGitHubCli {
+    $gh = Get-Command "gh" -ErrorAction SilentlyContinue
+    if (-not $gh) {
+        return $null
+    }
+
+    & $gh.Source auth status --hostname github.com *> $null
+    if ($LASTEXITCODE -ne 0) {
+        return $null
+    }
+    return [string]$gh.Source
+}
+
+$GitHubCli = Get-AuthenticatedGitHubCli
+if ($GitHubCli) {
+    Write-Host "Authenticated GitHub CLI detected for private release downloads." -ForegroundColor Green
+}
+else {
+    Write-Host "Authenticated GitHub CLI not detected. Existing local artifacts will still be reused." -ForegroundColor Yellow
+}
+
 function Download-File([string]$Name) {
     $target = Join-Path $Downloads $Name
     if ((Test-Path $target) -and -not $ForceDownload) {
@@ -71,15 +94,57 @@ function Download-File([string]$Name) {
         return
     }
 
-    $url = "$ReleaseBase/$Name"
+    if (Test-Path $target) {
+        Remove-Item -Force $target
+    }
+
     Write-Host "Downloading $Name ..." -ForegroundColor Yellow
-    if (Get-Command "curl.exe" -ErrorAction SilentlyContinue) {
-        & curl.exe -L --fail --retry 3 --retry-delay 3 --output $target $url
-        if ($LASTEXITCODE -ne 0) { throw "Download failed: $Name" }
+
+    if ($GitHubCli) {
+        & $GitHubCli release download $ReleaseTag `
+            --repo $Repository `
+            --pattern $Name `
+            --dir $Downloads `
+            --clobber
+        if ($LASTEXITCODE -eq 0 -and (Test-Path $target)) {
+            return
+        }
+        if (Test-Path $target) { Remove-Item -Force $target }
+        Write-Warning "Authenticated GitHub CLI download failed for $Name; trying the direct release URL."
     }
-    else {
-        Invoke-WebRequest -Uri $url -OutFile $target -UseBasicParsing
+
+    $url = "$ReleaseBase/$Name"
+    $directDownloadSucceeded = $false
+    try {
+        if (Get-Command "curl.exe" -ErrorAction SilentlyContinue) {
+            & curl.exe -L --fail --retry 3 --retry-delay 3 --output $target $url
+            $directDownloadSucceeded = ($LASTEXITCODE -eq 0 -and (Test-Path $target))
+        }
+        else {
+            Invoke-WebRequest -Uri $url -OutFile $target -UseBasicParsing
+            $directDownloadSucceeded = Test-Path $target
+        }
     }
+    catch {
+        $directDownloadSucceeded = $false
+    }
+
+    if ($directDownloadSucceeded) {
+        return
+    }
+
+    if (Test-Path $target) { Remove-Item -Force $target }
+    throw @"
+Unable to download private release asset: $Name
+
+The repository is private. Use one of these safe options:
+1. Install GitHub CLI: winget install --id GitHub.cli
+2. Authenticate once: gh auth login
+3. Re-run this preparation command.
+
+No token should be placed in the repository. You can also manually place the exact release asset in:
+$Downloads
+"@
 }
 
 $releaseFiles = @(
@@ -196,4 +261,4 @@ Write-Host "=== PREPARATION COMPLETE ===" -ForegroundColor Green
 Write-Host "Verified model artifacts and contexts are ready."
 Write-Host "Environment file: $envFile"
 Write-Host "Next command:"
-Write-Host "  powershell -ExecutionPolicy Bypass -File scripts\run_college_demo.ps1" -ForegroundColor Cyan
+Write-Host "  powershell -ExecutionPolicy Bypass -File scripts\run_competition_tunnel.ps1" -ForegroundColor Cyan

@@ -27,7 +27,7 @@ class T20ChasePredictionRequest(BaseModel):
     boundary_rate_last_12: float = Field(ge=0.0, le=1.0)
 
     @model_validator(mode="after")
-    def validate_chase_state(self) -> "T20ChasePredictionRequest":
+    def validate_chase_state(self) -> T20ChasePredictionRequest:
         balls_remaining = limited_overs_balls_remaining(
             legal_balls=self.legal_balls,
             scheduled_overs=self.scheduled_overs,

@@ -25,9 +25,16 @@ TODAY="$(date +%F)"
   exit 1
 }
 
-for name in T20_MODEL_PATH T20_PLAYER_CONTEXT_PATH ODI_MODEL_PATH ODI_CONTEXT_PATH TEST_MODEL_PATH TEST_CONTEXT_PATH; do
+for name in T20_MODEL_PATH T20_PLAYER_CONTEXT_PATH T20_CHASE_MODEL_PATH ODI_MODEL_PATH ODI_CONTEXT_PATH TEST_MODEL_PATH TEST_CONTEXT_PATH; do
   value="${!name:-}"
-  [[ -n "$value" && -e "$value" ]] || { echo "Required runtime path missing: $name" >&2; exit 1; }
+  if [[ -z "$value" || ! -e "$value" ]]; then
+    if [[ "$name" == "T20_CHASE_MODEL_PATH" ]]; then
+      echo "T20 second-innings artifact is missing. Run: bash scripts/build_t20_chase_production_codespaces.sh" >&2
+    else
+      echo "Required runtime path missing: $name" >&2
+    fi
+    exit 1
+  fi
 done
 
 mkdir -p "$LOG_ROOT"
@@ -69,8 +76,8 @@ curl -fsS http://127.0.0.1:8000/v1/runtime/readiness >"$RUNTIME_ROOT/readiness.j
 import json, pathlib, sys
 payload = json.loads(pathlib.Path(sys.argv[1]).read_text())
 if not payload.get("all_formats_ready"):
-    raise SystemExit(f"One or more model runtimes are not ready: {payload}")
-print("T20/ODI/Test runtime: ready")
+    raise SystemExit(f"One or more first-innings model runtimes are not ready: {payload}")
+print("T20/ODI/Test first-innings runtime: ready")
 PY
 
 curl -fsS http://127.0.0.1:8000/v1/live-prediction/status >"$RUNTIME_ROOT/provider.json"
@@ -79,7 +86,10 @@ import json, pathlib, sys
 payload = json.loads(pathlib.Path(sys.argv[1]).read_text())
 if not payload.get("configured"):
     raise SystemExit(f"Live provider is not configured: {payload}")
+if not payload.get("t20_second_innings_model_configured"):
+    raise SystemExit(f"T20 second-innings runtime is not configured: {payload}")
 print("Live provider: configured")
+print("T20 second-innings runtime: ready")
 PY
 
 if ! curl -fsS http://127.0.0.1:8000/v1/live-prediction/matches >"$RUNTIME_ROOT/live_matches.json"; then
@@ -117,12 +127,9 @@ curl -fsS http://127.0.0.1:3000/live >/dev/null || {
   exit 1
 }
 
-# Printing localhost URLs in the Codespaces terminal asks the web client to
-# auto-forward these ports. We then query GitHub for the authoritative browseUrl
-# instead of guessing the external hostname.
 echo
 echo "Codespaces forwarding trigger:"
-echo "http://localhost:3000/live"
+echo "http://localhost:3000/predict"
 echo "http://localhost:8000/v1/live-prediction/matches"
 
 DASHBOARD_BASE=""
@@ -138,10 +145,10 @@ fi
 
 FORWARDING_NOTE=""
 if [[ -n "$DASHBOARD_BASE" ]]; then
-  DASHBOARD_URL="${DASHBOARD_BASE%/}/live"
+  DASHBOARD_URL="${DASHBOARD_BASE%/}/predict"
 else
-  DASHBOARD_URL="http://localhost:3000/live"
-  FORWARDING_NOTE="Port 3000 was not registered yet. Open the Codespaces PORTS tab and add port 3000, then use its Forwarded Address with /live."
+  DASHBOARD_URL="http://localhost:3000/predict"
+  FORWARDING_NOTE="Port 3000 was not registered yet. Use local port forwarding and open /predict."
 fi
 
 if [[ -n "$API_BASE" ]]; then

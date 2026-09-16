@@ -9,6 +9,7 @@ LOG_ROOT="$RUNTIME_ROOT/logs"
 BACKEND_LOG="$LOG_ROOT/backend.log"
 FRONTEND_LOG="$LOG_ROOT/frontend.log"
 
+command -v curl >/dev/null 2>&1 || { echo "curl is required." >&2; exit 1; }
 [[ -f "$ENV_FILE" ]] || { echo "Live runtime is not prepared. Run prepare_live_dashboard_codespaces.sh first." >&2; exit 1; }
 [[ -x "$PY" ]] || { echo "Python virtual environment is missing." >&2; exit 1; }
 # shellcheck disable=SC1090
@@ -79,6 +80,20 @@ payload = json.loads(pathlib.Path(sys.argv[1]).read_text())
 if not payload.get("configured"):
     raise SystemExit(f"Live provider is not configured: {payload}")
 print("Live provider: configured")
+PY
+
+if ! curl -fsS http://127.0.0.1:8000/v1/live-prediction/matches >"$RUNTIME_ROOT/live_matches.json"; then
+  echo "The live provider token is configured, but a real live-feed request failed." >&2
+  echo "Check the provider subscription/permissions and backend log." >&2
+  tail -40 "$BACKEND_LOG" >&2
+  exit 1
+fi
+"$PY" - "$RUNTIME_ROOT/live_matches.json" <<'PY'
+import json, pathlib, sys
+payload = json.loads(pathlib.Path(sys.argv[1]).read_text())
+if not isinstance(payload.get("matches"), list):
+    raise SystemExit(f"Unexpected live matches payload: {payload}")
+print(f"Live provider request: success ({payload.get('count', len(payload['matches']))} supported live matches)")
 PY
 
 echo "Starting Next.js dashboard..."

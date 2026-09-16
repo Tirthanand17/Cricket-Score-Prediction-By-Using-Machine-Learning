@@ -21,6 +21,7 @@ venv/
 !/data/processed/.gitkeep
 /data/live/*
 !/data/live/.gitkeep
+/data/live_runtime/
 /models/*
 !/models/.gitkeep
 /demo_assets/

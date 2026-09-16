@@ -107,7 +107,11 @@ def main() -> None:
     parser.add_argument("--selection-report", type=Path, required=True)
     parser.add_argument("--holdout-report", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--resource-profile", choices=("standard", "codespace"), default="codespace")
+    parser.add_argument(
+        "--resource-profile",
+        choices=("standard", "codespace"),
+        default="codespace",
+    )
     parser.add_argument("--tuning-fraction", type=float, default=0.60)
     parser.add_argument("--half-life-days", type=float, default=730.0)
     args = parser.parse_args()

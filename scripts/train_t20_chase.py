@@ -90,6 +90,14 @@ def main() -> None:
         ),
     )
     parser.add_argument(
+        "--no-save-model",
+        action="store_true",
+        help=(
+            "Run selection/calibration research without persisting large model joblibs. "
+            "Evaluation reports are still written."
+        ),
+    )
+    parser.add_argument(
         "--final-test",
         action="store_true",
         help=(
@@ -167,6 +175,7 @@ def main() -> None:
             "test_matches": int(split.test["match_id"].nunique()),
         },
         "selection_model_version": selection_bundle.version,
+        "selection_model_saved": not args.no_save_model,
         "ensemble_weights": selection_bundle.ensemble_weights,
         "interval_calibration_offsets": (
             selection_bundle.calibration.offsets
@@ -178,10 +187,11 @@ def main() -> None:
         "final_test_exposed": bool(args.final_test),
     }
 
-    save_t20_chase_bundle(
-        selection_bundle,
-        args.output_dir / "selection_model.joblib",
-    )
+    if not args.no_save_model:
+        save_t20_chase_bundle(
+            selection_bundle,
+            args.output_dir / "selection_model.joblib",
+        )
 
     if args.final_test:
         final_training = pd.concat([split.train, selection.tuning], ignore_index=True)
@@ -203,7 +213,8 @@ def main() -> None:
             args.output_dir / "final_holdout_predictions.parquet",
             index=False,
         )
-        save_t20_chase_bundle(final_bundle, args.output_dir / "final_model.joblib")
+        if not args.no_save_model:
+            save_t20_chase_bundle(final_bundle, args.output_dir / "final_model.joblib")
 
     (args.output_dir / "evaluation.json").write_text(
         json.dumps(report, indent=2, sort_keys=True),

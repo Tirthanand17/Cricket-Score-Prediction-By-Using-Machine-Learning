@@ -129,15 +129,54 @@ def _wickets(ball: dict[str, Any]) -> int:
     return 1
 
 
-def _first_innings_balls(fixture: dict[str, Any]) -> list[dict[str, Any]]:
-    balls = [item for item in fixture.get("balls") or [] if isinstance(item, dict)]
-    explicit = [item for item in balls if str(item.get("scoreboard") or "").upper() == "S1"]
-    selected = explicit or balls
-    if not selected:
-        raise SportmonksProviderError("live fixture has no first-innings ball data yet")
+def _scoreboard_innings(value: object) -> int | None:
+    text = str(value or "").strip().upper()
+    if text.startswith("S") and text[1:].isdigit():
+        number = int(text[1:])
+        return number if 1 <= number <= 4 else None
+    return None
 
-    # Provider order is normally chronological. Stable id sorting is used when every
-    # item has a numeric id, otherwise the provider sequence is retained.
+
+def _active_innings_no(fixture: dict[str, Any]) -> int:
+    balls = [item for item in fixture.get("balls") or [] if isinstance(item, dict)]
+    explicit = [
+        innings
+        for innings in (_scoreboard_innings(item.get("scoreboard")) for item in balls)
+        if innings is not None
+    ]
+    if explicit:
+        return max(explicit)
+
+    state = f"{fixture.get('status') or ''} {fixture.get('note') or ''}".lower()
+    for number, markers in (
+        (4, ("4th innings", "fourth innings")),
+        (3, ("3rd innings", "third innings")),
+        (2, ("2nd innings", "second innings")),
+    ):
+        if any(marker in state for marker in markers):
+            return number
+    return 1
+
+
+def _innings_balls(fixture: dict[str, Any], innings_no: int) -> list[dict[str, Any]]:
+    balls = [item for item in fixture.get("balls") or [] if isinstance(item, dict)]
+    explicit_scoreboards = {
+        innings
+        for innings in (_scoreboard_innings(item.get("scoreboard")) for item in balls)
+        if innings is not None
+    }
+    if explicit_scoreboards:
+        selected = [
+            item
+            for item in balls
+            if _scoreboard_innings(item.get("scoreboard")) == innings_no
+        ]
+    else:
+        selected = balls
+
+    if not selected:
+        raise SportmonksProviderError(f"live fixture has no innings {innings_no} ball data yet")
+
     if all(item.get("id") is not None for item in selected):
         selected = sorted(selected, key=lambda item: _integer(item.get("id")))
 
@@ -146,8 +185,45 @@ def _first_innings_balls(fixture: dict[str, Any]) -> list[dict[str, Any]]:
         if _is_legal(ball):
             last_legal = index
     if last_legal < 0:
-        raise SportmonksProviderError("first innings has not completed a legal delivery yet")
+        raise SportmonksProviderError(
+            f"innings {innings_no} has not completed a legal delivery yet"
+        )
     return selected[: last_legal + 1]
+
+
+def _run_row_innings(row: dict[str, Any]) -> int | None:
+    for key in ("inning", "innings", "innings_no", "inning_no"):
+        value = row.get(key)
+        if value not in (None, ""):
+            number = _integer(value)
+            if 1 <= number <= 4:
+                return number
+    return _scoreboard_innings(row.get("scoreboard"))
+
+
+def _first_innings_total(fixture: dict[str, Any]) -> int | None:
+    for row in fixture.get("runs") or []:
+        if not isinstance(row, dict) or _run_row_innings(row) != 1:
+            continue
+        score = _integer(row.get("score"), -1)
+        if score >= 0:
+            return score
+
+    first_balls = [
+        item
+        for item in fixture.get("balls") or []
+        if isinstance(item, dict) and _scoreboard_innings(item.get("scoreboard")) == 1
+    ]
+    if first_balls:
+        return sum(_runs_total(ball) for ball in first_balls)
+    return None
+
+
+def _has_revised_target(fixture: dict[str, Any]) -> bool:
+    if fixture.get("localteam_dl_data") or fixture.get("visitorteam_dl_data"):
+        return True
+    text = f"{fixture.get('status') or ''} {fixture.get('note') or ''}".lower()
+    return any(marker in text for marker in ("dls", "d/l", "duckworth"))
 
 
 def _scheduled_overs(fixture: dict[str, Any], format_: CricketFormat) -> int | None:
@@ -262,7 +338,8 @@ class SportmonksClient:
         format_ = _format(fixture.get("type"))
         if format_ is None:
             raise SportmonksProviderError("fixture format is not T20, ODI or Test")
-        balls = _first_innings_balls(fixture)
+        innings_no = _active_innings_no(fixture)
+        balls = _innings_balls(fixture, innings_no)
         latest = balls[-1]
         lineup = _lineup_names(fixture)
 
@@ -290,6 +367,13 @@ class SportmonksClient:
             batting_team = _team_name(fixture, "localteam")
             bowling_team = _team_name(fixture, "visitorteam")
 
+        revised_target = innings_no == 2 and _has_revised_target(fixture)
+        target_runs: int | None = None
+        if innings_no == 2 and format_ in (CricketFormat.T20, CricketFormat.ODI):
+            first_total = _first_innings_total(fixture)
+            if first_total is not None and not revised_target:
+                target_runs = first_total + 1
+
         non_striker_id, non_striker_name = _non_striker(latest, lineup)
         venue = _full_name(fixture.get("venue"))
         batter_id = latest.get("batsman_id")
@@ -300,12 +384,15 @@ class SportmonksClient:
             provider_fixture_id=str(fixture.get("id")),
             format=format_,
             match_date=_match_date(fixture),
+            innings_no=innings_no,
             batting_team=batting_team,
             bowling_team=bowling_team,
             venue=venue,
             scheduled_overs=_scheduled_overs(fixture, format_),
             balls_per_over=max(1, _integer(fixture.get("balls_per_over"), 6)),
             deliveries=deliveries,
+            target_runs=target_runs,
+            revised_target=revised_target,
             batter_id=str(batter_id) if batter_id is not None else None,
             non_striker_id=non_striker_id,
             bowler_id=str(bowler_id) if bowler_id is not None else None,

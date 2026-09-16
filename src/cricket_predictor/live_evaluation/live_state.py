@@ -50,7 +50,9 @@ class NormalizedLiveInningsSnapshot(BaseModel):
     @model_validator(mode="after")
     def validate_snapshot(self) -> NormalizedLiveInningsSnapshot:
         if not self.observed_live:
-            raise ValueError("prospective capture requires a state observed while the innings was live")
+            raise ValueError(
+                "prospective capture requires a state observed while the innings was live"
+            )
         sequences = [item.sequence for item in self.deliveries]
         if sequences != sorted(sequences) or len(sequences) != len(set(sequences)):
             raise ValueError("deliveries must have unique ascending sequence values")
@@ -158,7 +160,9 @@ def build_unified_prediction_request(
 ) -> UnifiedPredictionRequest:
     """Derive the exact observed first-innings fields used by frozen serving contracts."""
     if snapshot.innings_no != 1:
-        raise ValueError("unified innings-total serving currently accepts first-innings snapshots only")
+        raise ValueError(
+            "unified innings-total serving currently accepts first-innings snapshots only"
+        )
 
     run_endpoints, wicket_endpoints, legal = _legal_endpoints(snapshot.deliveries)
     if not legal:

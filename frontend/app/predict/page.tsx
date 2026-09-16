@@ -116,9 +116,10 @@ export default function PredictPage() {
 
     async function loadPrediction() {
       try {
-        const response = await fetch(`${apiBase}/v1/live-pdiction/matches/${encodeURIComponent(selectedId)}`.replace("live-pdiction", "live-prediction"), {
-          cache: "no-store",
-        });
+        const response = await fetch(
+          `${apiBase}/v1/live-prediction/matches/${encodeURIComponent(selectedId)}`,
+          { cache: "no-store" },
+        );
         const payload = await response.json();
         if (!response.ok) throw new Error(payload?.detail ?? "Live prediction unavailable");
         if (!active) return;

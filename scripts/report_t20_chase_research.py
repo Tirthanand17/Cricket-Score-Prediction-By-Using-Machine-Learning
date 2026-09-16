@@ -48,6 +48,50 @@ def _print_breakdown(title: str, block: dict[str, object]) -> None:
         )
 
 
+def _gate(label: str, passed: bool, value: object, rule: str) -> bool:
+    state = "PASS" if passed else "FAIL"
+    print(f"  [{state}] {label}: {_fmt(value)} ({rule})")
+    return passed
+
+
+def _print_final_gates(test: dict[str, object]) -> None:
+    point = test.get("point") or {}
+    interval90 = test.get("interval_90") or {}
+    checkpoints = test.get("at_fixed_checkpoints") or {}
+    results: list[bool] = []
+
+    print("FINAL HOLDOUT ACCEPTANCE GATES")
+    mae = float(point.get("mae", float("inf")))
+    rmse = float(point.get("rmse", float("inf")))
+    within20 = float(point.get("within_20_runs", float("-inf")))
+    coverage = float(interval90.get("coverage", float("nan")))
+    results.append(_gate("overall MAE", mae <= 14.0, mae, "<= 14.0"))
+    results.append(_gate("overall RMSE", rmse <= 22.0, rmse, "<= 22.0"))
+    results.append(_gate("within 20 runs", within20 >= 0.75, within20, ">= 0.75"))
+    results.append(
+        _gate(
+            "90% interval coverage",
+            0.88 <= coverage <= 0.98,
+            coverage,
+            "0.88 to 0.98",
+        )
+    )
+
+    checkpoint_limits = {
+        "after_6_overs": 16.0,
+        "after_10_overs": 14.0,
+        "after_15_overs": 10.0,
+        "after_18_overs": 7.0,
+    }
+    for name, limit in checkpoint_limits.items():
+        if name not in checkpoints:
+            continue
+        value = float(checkpoints[name].get("mae", float("inf")))
+        results.append(_gate(f"{name} MAE", value <= limit, value, f"<= {limit:.1f}"))
+
+    print(f"  OVERALL: {'PASS' if results and all(results) else 'FAIL'}")
+
+
 def main() -> None:
     path = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(
         "data/live_runtime/t20_chase_research/2026-09-16/evaluation.json"
@@ -83,7 +127,22 @@ def main() -> None:
     print("SELECTION-STABILITY CHECK")
     print(f"  MAE change:  {_fmt((c_mae / t_mae - 1.0) * 100.0)}%")
     print(f"  RMSE change: {_fmt((c_rmse / t_rmse - 1.0) * 100.0)}%")
-    print("  Final holdout remains locked; review stage/checkpoint behavior before exposure.")
+
+    test = report.get("test") or {}
+    if report.get("final_test_exposed") and test:
+        print()
+        _print_point("FINAL HOLDOUT", test)
+        print()
+        _print_breakdown("FINAL HOLDOUT BY STAGE", test.get("by_stage") or {})
+        print()
+        _print_breakdown(
+            "FINAL HOLDOUT FIXED CHECKPOINTS",
+            test.get("at_fixed_checkpoints") or {},
+        )
+        print()
+        _print_final_gates(test)
+    else:
+        print("  Final holdout remains locked; review stage/checkpoint behavior before exposure.")
 
 
 if __name__ == "__main__":

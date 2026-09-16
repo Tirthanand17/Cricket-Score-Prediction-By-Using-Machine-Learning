@@ -36,11 +36,13 @@ echo "Normalized data: $DATA_DIR"
 echo "Output:          $OUTPUT_DIR"
 echo "Final holdout:   LOCKED (not exposed by this runner)"
 echo "Revised targets: EXCLUDED from the production-candidate research contract"
+echo "Model artifact:  NOT SAVED during this selection run (avoids multi-GB disk use)"
 echo
 
 "$PY" "$REPO_ROOT/scripts/train_t20_chase.py" \
   --data-dir "$DATA_DIR" \
-  --output-dir "$OUTPUT_DIR"
+  --output-dir "$OUTPUT_DIR" \
+  --no-save-model
 
 echo
 "$PY" - "$OUTPUT_DIR/evaluation.json" <<'PY'
@@ -55,6 +57,7 @@ print("=== T20 CHASE RESEARCH SUMMARY ===")
 print(f"feature matches: {report.get('feature_matches')}")
 print(f"feature rows:    {report.get('feature_rows')}")
 print(f"model version:   {report.get('selection_model_version')}")
+print(f"model saved:     {report.get('selection_model_saved')}")
 print("final holdout:   LOCKED")
 
 for section in ("tuning", "calibration"):

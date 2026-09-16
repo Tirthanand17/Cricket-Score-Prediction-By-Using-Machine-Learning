@@ -20,11 +20,13 @@ for cmd in python3 node npm gh; do require "$cmd"; done
 gh auth status --hostname github.com >/dev/null
 mkdir -p "$RUNTIME_ROOT" "$RAW_ROOT" "$PROCESSED_ROOT" "$CONTEXT_ROOT"
 
-FREE_KB="$(df -Pk "$REPO_ROOT" | awk 'NR==2 {print $4}')"
-if [[ "$FREE_KB" -lt 12582912 ]]; then
-  echo "At least 12 GiB free workspace storage is required for first-time model provisioning." >&2
-  df -h "$REPO_ROOT"
-  exit 1
+if [[ ! -f "$MODEL_PATHS" ]]; then
+  FREE_KB="$(df -Pk "$REPO_ROOT" | awk 'NR==2 {print $4}')"
+  if [[ "$FREE_KB" -lt 12582912 ]]; then
+    echo "At least 12 GiB free workspace storage is required for first-time model provisioning." >&2
+    df -h "$REPO_ROOT"
+    exit 1
+  fi
 fi
 
 echo "=== Cricket Intelligence · Codespaces Preparation ==="

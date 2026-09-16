@@ -117,18 +117,44 @@ curl -fsS http://127.0.0.1:3000/live >/dev/null || {
   exit 1
 }
 
-if [[ -n "${CODESPACE_NAME:-}" ]]; then
-  DASHBOARD_URL="https://${CODESPACE_NAME}-3000.app.github.dev/live"
-  API_URL="https://${CODESPACE_NAME}-8000.app.github.dev/v1/live-prediction/matches"
+# Printing localhost URLs in the Codespaces terminal asks the web client to
+# auto-forward these ports. We then query GitHub for the authoritative browseUrl
+# instead of guessing the external hostname.
+echo
+echo "Codespaces forwarding trigger:"
+echo "http://localhost:3000/live"
+echo "http://localhost:8000/v1/live-prediction/matches"
+
+DASHBOARD_BASE=""
+API_BASE=""
+if [[ -n "${CODESPACE_NAME:-}" ]] && command -v gh >/dev/null 2>&1; then
+  for _ in $(seq 1 20); do
+    DASHBOARD_BASE="$(gh codespace ports -c "$CODESPACE_NAME" --json sourcePort,browseUrl --jq '.[] | select(.sourcePort == 3000) | .browseUrl' 2>/dev/null | head -n1 || true)"
+    API_BASE="$(gh codespace ports -c "$CODESPACE_NAME" --json sourcePort,browseUrl --jq '.[] | select(.sourcePort == 8000) | .browseUrl' 2>/dev/null | head -n1 || true)"
+    [[ -n "$DASHBOARD_BASE" ]] && break
+    sleep 1
+  done
+fi
+
+FORWARDING_NOTE=""
+if [[ -n "$DASHBOARD_BASE" ]]; then
+  DASHBOARD_URL="${DASHBOARD_BASE%/}/live"
 else
-  DASHBOARD_URL="http://127.0.0.1:3000/live"
-  API_URL="http://127.0.0.1:8000/v1/live-prediction/matches"
+  DASHBOARD_URL="http://localhost:3000/live"
+  FORWARDING_NOTE="Port 3000 was not registered yet. Open the Codespaces PORTS tab and add port 3000, then use its Forwarded Address with /live."
+fi
+
+if [[ -n "$API_BASE" ]]; then
+  API_URL="${API_BASE%/}/v1/live-prediction/matches"
+else
+  API_URL="http://localhost:8000/v1/live-prediction/matches"
 fi
 
 echo
 echo "=== LIVE PREDICTION DASHBOARD READY ==="
 echo "Dashboard: $DASHBOARD_URL"
 echo "API:       $API_URL"
+[[ -n "$FORWARDING_NOTE" ]] && echo "Forwarding: $FORWARDING_NOTE"
 echo "Backend PID: $BACKEND_PID"
 echo "Frontend PID: $FRONTEND_PID"
 echo "Logs: $LOG_ROOT"

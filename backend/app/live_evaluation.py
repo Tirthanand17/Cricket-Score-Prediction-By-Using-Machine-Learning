@@ -215,6 +215,10 @@ def live_match_prediction(fixture_id: str) -> dict[str, object]:
         raise _provider_failure(exc) from exc
 
     runs, wickets, legal_balls = _score_state(snapshot)
+    overs = (
+        f"{legal_balls // snapshot.balls_per_over}."
+        f"{legal_balls % snapshot.balls_per_over}"
+    )
     base: dict[str, object] = {
         "provider": "sportmonks",
         "fixture_id": snapshot.provider_fixture_id,
@@ -229,7 +233,7 @@ def live_match_prediction(fixture_id: str) -> dict[str, object]:
             "runs": runs,
             "wickets": wickets,
             "legal_balls": legal_balls,
-            "overs": f"{legal_balls // snapshot.balls_per_over}.{legal_balls % snapshot.balls_per_over}",
+            "overs": overs,
             "balls_per_over": snapshot.balls_per_over,
         },
         "players": {
@@ -260,7 +264,13 @@ def live_match_prediction(fixture_id: str) -> dict[str, object]:
     try:
         prediction_request = build_unified_prediction_request(snapshot)
     except ValueError as exc:
-        base.update({"prediction_status": "input_not_ready", "prediction": None, "detail": str(exc)})
+        base.update(
+            {
+                "prediction_status": "input_not_ready",
+                "prediction": None,
+                "detail": str(exc),
+            }
+        )
         return base
 
     from backend.app.main import predict_unified_innings_total

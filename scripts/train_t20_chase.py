@@ -82,6 +82,12 @@ def main() -> None:
     parser.add_argument("--ensemble-step", type=float, default=0.05)
     parser.add_argument("--half-life-days", type=float, default=730.0)
     parser.add_argument(
+        "--resource-profile",
+        choices=("standard", "codespace"),
+        default="standard",
+        help="Use the memory-bounded Codespaces profile for constrained research VMs.",
+    )
+    parser.add_argument(
         "--include-revised-targets",
         action="store_true",
         help=(
@@ -107,6 +113,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    print("Loading normalized T20 data...", flush=True)
     matches = pd.read_parquet(args.data_dir / "matches.parquet")
     innings = pd.read_parquet(args.data_dir / "innings.parquet")
     deliveries = pd.read_parquet(args.data_dir / "deliveries.parquet")
@@ -116,6 +123,7 @@ def main() -> None:
         deliveries=deliveries,
     )
 
+    print("Building leakage-safe second-innings states...", flush=True)
     features = build_t20_second_innings_features(
         matches=matches,
         innings=innings,
@@ -127,11 +135,19 @@ def main() -> None:
         split.validation,
         tuning_fraction=args.tuning_fraction,
     )
+    print(
+        "Feature rows: "
+        f"{len(features):,} across {features['match_id'].nunique():,} matches; "
+        f"training rows: {len(split.train):,}; resource profile: {args.resource_profile}",
+        flush=True,
+    )
 
     selection_bundle = train_t20_chase_models(
         split.train,
         half_life_days=args.half_life_days,
+        resource_profile=args.resource_profile,
     )
+    print("Tuning stage-specific ensemble weights...", flush=True)
     tune_t20_chase_ensemble(
         selection_bundle,
         selection.tuning,
@@ -145,6 +161,7 @@ def main() -> None:
     )
     tuning_report = _evaluate(selection.tuning, tuning_predictions)
 
+    print("Calibrating prediction intervals...", flush=True)
     calibrate_t20_chase_intervals(selection_bundle, selection.calibration)
     calibration_predictions = predict_t20_chase(
         selection_bundle,
@@ -158,6 +175,7 @@ def main() -> None:
         "scope": "archived historical T20 second-innings terminal-score forecasting",
         "target": "terminal second-innings total",
         "standard_target_only": not args.include_revised_targets,
+        "resource_profile": args.resource_profile,
         "quality": {
             "matches": quality.match_count,
             "innings": quality.innings_count,
@@ -198,6 +216,7 @@ def main() -> None:
         final_bundle = train_t20_chase_models(
             final_training,
             half_life_days=args.half_life_days,
+            resource_profile=args.resource_profile,
         )
         final_bundle.ensemble_weights = {
             stage: dict(weights)

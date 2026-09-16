@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import joblib
 import numpy as np
@@ -28,6 +28,7 @@ from cricket_predictor.modeling.ensemble import (
 
 QUANTILES = (0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95)
 POINT_MODEL_NAMES = ("xgboost", "extra_trees", "hist_gradient_boosting")
+ResourceProfile = Literal["standard", "codespace"]
 
 
 @dataclass(slots=True)
@@ -47,74 +48,125 @@ def train_t20_chase_models(
     train: pd.DataFrame,
     *,
     half_life_days: float = 730.0,
+    resource_profile: ResourceProfile = "standard",
 ) -> T20ChaseModelBundle:
-    """Train a target-aware model family on chronological second-innings rows."""
+    """Train a target-aware model family on chronological second-innings rows.
+
+    ``codespace`` deliberately caps parallelism and tree complexity so the research
+    pipeline can run on a normal Codespaces VM without changing the feature contract
+    or exposing the locked chronological holdout.
+    """
     _validate_training_frame(train)
+    if resource_profile == "standard":
+        workers = -1
+        xgb_estimators = 900
+        xgb_depth = 7
+        extra_estimators = 700
+        extra_depth: int | None = None
+        extra_leaf = 2
+        extra_bootstrap = False
+        hgb_iterations = 500
+        hgb_leaf_nodes = 31
+        hgb_min_leaf = 25
+        quantile_estimators = 650
+        quantile_depth = 7
+    elif resource_profile == "codespace":
+        workers = 2
+        xgb_estimators = 320
+        xgb_depth = 5
+        extra_estimators = 220
+        extra_depth = 18
+        extra_leaf = 6
+        extra_bootstrap = True
+        hgb_iterations = 300
+        hgb_leaf_nodes = 23
+        hgb_min_leaf = 35
+        quantile_estimators = 180
+        quantile_depth = 4
+    else:
+        raise ValueError(f"unsupported T20 chase resource profile: {resource_profile}")
+
     features = list(T20_CHASE_NUMERIC_FEATURES)
-    x_train = train[features]
+    # Tree learners do not need float64 here; keeping the matrix in float32 materially
+    # lowers peak resident memory on the Codespaces research runner.
+    x_train = train[features].astype(np.float32, copy=False)
     y_remaining = (
-        train["final_score"].to_numpy(dtype=float)
-        - train["current_runs"].to_numpy(dtype=float)
+        train["final_score"].to_numpy(dtype=np.float32)
+        - train["current_runs"].to_numpy(dtype=np.float32)
     )
     if np.any(y_remaining < 0):
         raise ValueError("final score cannot be below current score")
 
-    sample_weight = build_training_sample_weights(
-        train,
-        half_life_days=half_life_days,
+    sample_weight = np.asarray(
+        build_training_sample_weights(
+            train,
+            half_life_days=half_life_days,
+        ),
+        dtype=np.float32,
     )
+
+    extra_kwargs: dict[str, object] = {}
+    if extra_bootstrap:
+        extra_kwargs.update({"bootstrap": True, "max_samples": 0.75})
+    else:
+        extra_kwargs["bootstrap"] = False
 
     point_models: dict[str, Any] = {
         "xgboost": XGBRegressor(
             objective="reg:squarederror",
-            n_estimators=900,
-            learning_rate=0.025,
-            max_depth=7,
+            n_estimators=xgb_estimators,
+            learning_rate=0.025 if resource_profile == "standard" else 0.04,
+            max_depth=xgb_depth,
             min_child_weight=5,
             subsample=0.88,
             colsample_bytree=0.90,
             reg_alpha=0.08,
             reg_lambda=1.8,
             random_state=52,
-            n_jobs=-1,
+            n_jobs=workers,
             tree_method="hist",
+            max_bin=192 if resource_profile == "codespace" else 256,
         ),
         "extra_trees": ExtraTreesRegressor(
-            n_estimators=700,
-            min_samples_leaf=2,
-            max_features=0.85,
-            bootstrap=False,
+            n_estimators=extra_estimators,
+            min_samples_leaf=extra_leaf,
+            max_depth=extra_depth,
+            max_features=0.80 if resource_profile == "codespace" else 0.85,
             random_state=53,
-            n_jobs=-1,
+            n_jobs=workers,
+            **extra_kwargs,
         ),
         "hist_gradient_boosting": HistGradientBoostingRegressor(
             learning_rate=0.04,
-            max_iter=500,
-            max_leaf_nodes=31,
-            min_samples_leaf=25,
+            max_iter=hgb_iterations,
+            max_leaf_nodes=hgb_leaf_nodes,
+            min_samples_leaf=hgb_min_leaf,
             l2_regularization=1.5,
             random_state=54,
         ),
     }
-    for model in point_models.values():
+    for name, model in point_models.items():
+        print(f"Training T20 chase point model: {name}", flush=True)
         model.fit(x_train, y_remaining, sample_weight=sample_weight)
 
     quantile_models: dict[float, XGBRegressor] = {}
     for alpha in QUANTILES:
+        print(f"Training T20 chase quantile model: q{int(alpha * 100):02d}", flush=True)
         model = XGBRegressor(
             objective="reg:quantileerror",
             quantile_alpha=alpha,
-            n_estimators=650,
-            learning_rate=0.03,
-            max_depth=7,
+            n_estimators=quantile_estimators,
+            learning_rate=0.03 if resource_profile == "standard" else 0.05,
+            max_depth=quantile_depth,
             min_child_weight=5,
             subsample=0.88,
             colsample_bytree=0.90,
             reg_alpha=0.08,
             reg_lambda=1.8,
             random_state=52,
-            n_jobs=-1,
+            n_jobs=workers,
             tree_method="hist",
+            max_bin=192 if resource_profile == "codespace" else 256,
         )
         model.fit(x_train, y_remaining, sample_weight=sample_weight)
         quantile_models[alpha] = model
@@ -170,7 +222,7 @@ def point_model_predictions(
     frame: pd.DataFrame,
 ) -> dict[str, np.ndarray]:
     """Return each point model's second-innings terminal-total forecast."""
-    x = frame[bundle.features]
+    x = frame[bundle.features].astype(np.float32, copy=False)
     current = frame["current_runs"].to_numpy(dtype=float)
     output: dict[str, np.ndarray] = {}
     for name, model in bundle.point_models.items():
@@ -187,7 +239,7 @@ def predict_t20_chase(
 ) -> pd.DataFrame:
     """Return target-aware terminal-score forecasts and ordered intervals."""
     _validate_prediction_frame(frame, bundle.features)
-    x = frame[bundle.features]
+    x = frame[bundle.features].astype(np.float32, copy=False)
     current_runs = frame["current_runs"].to_numpy(dtype=float)
 
     model_predictions = point_model_predictions(bundle, frame)

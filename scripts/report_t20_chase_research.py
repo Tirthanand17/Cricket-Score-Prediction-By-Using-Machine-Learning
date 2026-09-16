@@ -17,7 +17,16 @@ def _print_point(title: str, block: dict[str, object]) -> None:
     point = block.get("point") or {}
     interval90 = block.get("interval_90") or {}
     print(title)
-    for key in ("mae", "rmse", "median_absolute_error", "within_10_runs", "within_20_runs", "p90_absolute_error", "p95_absolute_error"):
+    keys = (
+        "mae",
+        "rmse",
+        "median_absolute_error",
+        "within_10_runs",
+        "within_20_runs",
+        "p90_absolute_error",
+        "p95_absolute_error",
+    )
+    for key in keys:
         print(f"  {key:24} {_fmt(point.get(key))}")
     print(f"  {'interval_90_coverage':24} {_fmt(interval90.get('coverage'))}")
     print(f"  {'interval_90_mean_width':24} {_fmt(interval90.get('mean_width'))}")

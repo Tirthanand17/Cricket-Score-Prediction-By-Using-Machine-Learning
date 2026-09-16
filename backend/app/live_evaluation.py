@@ -1,8 +1,4 @@
-"""Prospective live-evaluation HTTP routes.
-
-These routes record predictions before an innings finishes and attach the terminal
-score later. Historical model research remains separate from this live journal.
-"""
+"""Prospective evaluation and integrated live-prediction HTTP routes."""
 
 from __future__ import annotations
 
@@ -13,6 +9,7 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
 
+from cricket_predictor.domain.formats import CricketFormat
 from cricket_predictor.live_evaluation.live_state import (
     NormalizedLiveCaptureRequest,
     build_unified_prediction_request,
@@ -25,8 +22,14 @@ from cricket_predictor.live_evaluation.schemas import (
     LiveEvaluationSummary,
 )
 from cricket_predictor.live_evaluation.store import LiveEvaluationStore
+from cricket_predictor.live_feed.sportmonks import (
+    SportmonksClient,
+    SportmonksProviderError,
+)
 
-router = APIRouter(prefix="/v1/live-evaluation", tags=["live-evaluation"])
+router = APIRouter()
+evaluation_router = APIRouter(prefix="/v1/live-evaluation", tags=["live-evaluation"])
+live_prediction_router = APIRouter(prefix="/v1/live-prediction", tags=["live-prediction"])
 
 
 @lru_cache(maxsize=1)
@@ -35,16 +38,18 @@ def configured_live_evaluation_store() -> LiveEvaluationStore:
     return LiveEvaluationStore(path)
 
 
+@lru_cache(maxsize=1)
+def configured_live_provider() -> SportmonksClient:
+    return SportmonksClient()
+
+
 def _public_record(row: dict[str, object]) -> LiveEvaluationRecord:
     fields = LiveEvaluationRecord.model_fields
     payload = {key: value for key, value in row.items() if key in fields}
     return LiveEvaluationRecord.model_validate(payload)
 
 
-def _capture(
-    request: LiveEvaluationCaptureRequest,
-) -> LiveEvaluationRecord:
-    # Lazy import avoids a module cycle while reusing the exact production handler.
+def _capture(request: LiveEvaluationCaptureRequest) -> LiveEvaluationRecord:
     from backend.app.main import predict_unified_innings_total
 
     prediction = predict_unified_innings_total(request.prediction_request)
@@ -63,24 +68,20 @@ def _capture(
             notes=request.notes,
         )
     except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=str(exc),
-        ) from exc
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     return _public_record(row)
 
 
-@router.post(
+@evaluation_router.post(
     "/capture",
     response_model=LiveEvaluationRecord,
     status_code=status.HTTP_201_CREATED,
 )
 def capture_live_prediction(request: LiveEvaluationCaptureRequest) -> LiveEvaluationRecord:
-    """Run and immutably capture one genuinely prospective prediction."""
     return _capture(request)
 
 
-@router.post(
+@evaluation_router.post(
     "/capture-normalized",
     response_model=LiveEvaluationRecord,
     status_code=status.HTTP_201_CREATED,
@@ -88,7 +89,6 @@ def capture_live_prediction(request: LiveEvaluationCaptureRequest) -> LiveEvalua
 def capture_normalized_live_prediction(
     request: NormalizedLiveCaptureRequest,
 ) -> LiveEvaluationRecord:
-    """Derive model inputs from chronological deliveries, then capture prediction."""
     try:
         prediction_request = build_unified_prediction_request(request.snapshot)
     except ValueError as exc:
@@ -99,24 +99,24 @@ def capture_normalized_live_prediction(
 
     checkpoint = request.checkpoint_label or default_checkpoint_label(request.snapshot)
     evidence = request.raw_provider_snapshot or request.snapshot.model_dump(mode="json")
-    capture_request = LiveEvaluationCaptureRequest(
-        provider=request.snapshot.provider,
-        provider_fixture_id=request.snapshot.provider_fixture_id,
-        checkpoint_label=checkpoint,
-        prediction_request=prediction_request,
-        raw_live_snapshot=evidence,
-        provider_identity_status=request.snapshot.provider_identity_status,
-        notes=request.notes,
+    return _capture(
+        LiveEvaluationCaptureRequest(
+            provider=request.snapshot.provider,
+            provider_fixture_id=request.snapshot.provider_fixture_id,
+            checkpoint_label=checkpoint,
+            prediction_request=prediction_request,
+            raw_live_snapshot=evidence,
+            provider_identity_status=request.snapshot.provider_identity_status,
+            notes=request.notes,
+        )
     )
-    return _capture(capture_request)
 
 
-@router.post("/{record_id}/resolve", response_model=LiveEvaluationRecord)
+@evaluation_router.post("/{record_id}/resolve", response_model=LiveEvaluationRecord)
 def resolve_live_prediction(
     record_id: str,
     request: LiveEvaluationOutcomeRequest,
 ) -> LiveEvaluationRecord:
-    """Attach the terminal innings score once; existing predictions cannot be edited."""
     try:
         row = configured_live_evaluation_store().resolve(
             record_id,
@@ -132,7 +132,7 @@ def resolve_live_prediction(
     return _public_record(row)
 
 
-@router.get("/records", response_model=list[LiveEvaluationRecord])
+@evaluation_router.get("/records", response_model=list[LiveEvaluationRecord])
 def list_live_predictions(
     cricket_format: Literal["T20", "ODI", "TEST"] | None = None,
     checkpoint_label: str | None = None,
@@ -146,7 +146,7 @@ def list_live_predictions(
     return [_public_record(row) for row in rows]
 
 
-@router.get("/summary", response_model=LiveEvaluationSummary)
+@evaluation_router.get("/summary", response_model=LiveEvaluationSummary)
 def live_evaluation_summary(
     cricket_format: Literal["T20", "ODI", "TEST"] | None = None,
     checkpoint_label: str | None = None,
@@ -156,3 +156,154 @@ def live_evaluation_summary(
         checkpoint_label=checkpoint_label,
     )
     return LiveEvaluationSummary.model_validate(summary)
+
+
+def _provider_or_503() -> SportmonksClient:
+    try:
+        return configured_live_provider()
+    except SportmonksProviderError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+def _provider_failure(exc: SportmonksProviderError) -> HTTPException:
+    return HTTPException(status_code=502, detail=str(exc))
+
+
+@live_prediction_router.get("/status")
+def live_prediction_status() -> dict[str, object]:
+    return {
+        "provider": "sportmonks",
+        "configured": bool(os.getenv("SPORTMONKS_API_TOKEN", "").strip()),
+        "mode": "live_score_and_ball_by_ball",
+        "prediction_scope": "first-innings total analytics",
+        "credentials_exposed_to_frontend": False,
+    }
+
+
+@live_prediction_router.get("/matches")
+def list_live_prediction_matches() -> dict[str, object]:
+    client = _provider_or_503()
+    try:
+        matches = client.list_live_fixtures()
+    except SportmonksProviderError as exc:
+        raise _provider_failure(exc) from exc
+    return {"provider": "sportmonks", "matches": matches, "count": len(matches)}
+
+
+def _test_checkpoint(legal_balls: int) -> tuple[bool, int | None]:
+    checkpoints = (120, 240, 360, 480, 600)
+    if legal_balls in checkpoints:
+        return True, legal_balls
+    return False, next((value for value in checkpoints if value > legal_balls), None)
+
+
+def _score_state(snapshot: object) -> tuple[int, int, int]:
+    deliveries = snapshot.deliveries
+    runs = sum(item.runs_total for item in deliveries)
+    wickets = sum(item.wickets for item in deliveries)
+    legal_balls = sum(item.is_legal for item in deliveries)
+    return runs, wickets, legal_balls
+
+
+@live_prediction_router.get("/matches/{fixture_id}")
+def live_match_prediction(fixture_id: str) -> dict[str, object]:
+    client = _provider_or_503()
+    try:
+        fixture = client.get_fixture(fixture_id)
+        snapshot = client.normalized_snapshot(fixture)
+    except SportmonksProviderError as exc:
+        raise _provider_failure(exc) from exc
+
+    runs, wickets, legal_balls = _score_state(snapshot)
+    overs = (
+        f"{legal_balls // snapshot.balls_per_over}."
+        f"{legal_balls % snapshot.balls_per_over}"
+    )
+    base: dict[str, object] = {
+        "provider": "sportmonks",
+        "fixture_id": snapshot.provider_fixture_id,
+        "format": snapshot.format.value,
+        "status": fixture.get("status"),
+        "starting_at": fixture.get("starting_at"),
+        "match_date": snapshot.match_date.isoformat(),
+        "batting_team": snapshot.batting_team,
+        "bowling_team": snapshot.bowling_team,
+        "venue": snapshot.venue,
+        "score": {
+            "runs": runs,
+            "wickets": wickets,
+            "legal_balls": legal_balls,
+            "overs": overs,
+            "balls_per_over": snapshot.balls_per_over,
+        },
+        "players": {
+            "batter": snapshot.batter_name,
+            "non_striker": snapshot.non_striker_name,
+            "bowler": snapshot.bowler_name,
+            "identity_status": snapshot.provider_identity_status,
+        },
+    }
+
+    if snapshot.format == CricketFormat.TEST:
+        at_checkpoint, next_checkpoint = _test_checkpoint(legal_balls)
+        if not at_checkpoint:
+            base.update(
+                {
+                    "prediction_status": "waiting_for_validated_checkpoint",
+                    "prediction": None,
+                    "next_checkpoint_legal_balls": next_checkpoint,
+                    "next_checkpoint_overs": (
+                        next_checkpoint // snapshot.balls_per_over
+                        if next_checkpoint is not None
+                        else None
+                    ),
+                }
+            )
+            return base
+
+    try:
+        prediction_request = build_unified_prediction_request(snapshot)
+    except ValueError as exc:
+        base.update(
+            {
+                "prediction_status": "input_not_ready",
+                "prediction": None,
+                "detail": str(exc),
+            }
+        )
+        return base
+
+    from backend.app.main import predict_unified_innings_total
+
+    try:
+        prediction = predict_unified_innings_total(prediction_request)
+    except HTTPException as exc:
+        detail = str(exc.detail)
+        lower = detail.lower()
+        if "context date mismatch" in lower or "player context date mismatch" in lower:
+            reason = "context_refresh_required"
+        elif exc.status_code == 503:
+            reason = "runtime_unavailable"
+        else:
+            reason = "input_not_ready"
+        base.update(
+            {
+                "prediction_status": reason,
+                "prediction": None,
+                "detail": detail,
+            }
+        )
+        return base
+
+    base.update(
+        {
+            "prediction_status": "ready",
+            "prediction": prediction.model_dump(mode="json"),
+            "prediction_request": prediction_request.model_dump(mode="json"),
+        }
+    )
+    return base
+
+
+router.include_router(evaluation_router)
+router.include_router(live_prediction_router)

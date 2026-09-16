@@ -19,13 +19,15 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Validate competition PowerShell scripts
+      - name: Validate PowerShell runtime scripts
         shell: pwsh
         run: |
           $scripts = @(
             "scripts/prepare_college_demo.ps1",
             "scripts/run_college_demo.ps1",
-            "scripts/run_competition_tunnel.ps1"
+            "scripts/run_competition_tunnel.ps1",
+            "scripts/prepare_live_dashboard.ps1",
+            "scripts/run_live_dashboard.ps1"
           )
           foreach ($script in $scripts) {
             $tokens = $null

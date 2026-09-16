@@ -6,6 +6,7 @@ from cricket_predictor.domain.formats import CricketFormat
 from cricket_predictor.live_evaluation.live_state import (
     NormalizedLiveDelivery,
     NormalizedLiveInningsSnapshot,
+    build_t20_chase_prediction_request,
     build_unified_prediction_request,
     default_checkpoint_label,
 )
@@ -63,8 +64,6 @@ def test_t20_adapter_matches_legal_endpoint_window_semantics() -> None:
     assert state["legal_balls"] == 18
     assert state["runs"] == sum(delivery.runs_total for delivery in snapshot.deliveries)
     assert state["wickets"] == 1
-    # The no-ball/extra before legal ball 7 is included in cumulative-run deltas,
-    # matching the historical cumulative_runs-at-legal-endpoint contract.
     cumulative = []
     total = 0
     for delivery in snapshot.deliveries:
@@ -81,6 +80,52 @@ def test_t20_adapter_matches_legal_endpoint_window_semantics() -> None:
         sum(item.runs_batter >= 4 for item in last_12) / 12
     )
     assert default_checkpoint_label(snapshot) == "after_3_overs"
+
+
+def test_t20_chase_adapter_derives_target_aware_windows() -> None:
+    snapshot = NormalizedLiveInningsSnapshot(
+        provider="official-feed",
+        provider_fixture_id="fixture-chase",
+        format=CricketFormat.T20,
+        match_date="2026-09-14",
+        innings_no=2,
+        batting_team="B",
+        bowling_team="A",
+        venue="Ground",
+        scheduled_overs=20,
+        target_runs=161,
+        deliveries=_deliveries(18),
+    )
+
+    request = build_t20_chase_prediction_request(snapshot)
+
+    assert request.target_runs == 161
+    assert request.legal_balls == 18
+    assert request.runs == sum(item.runs_total for item in snapshot.deliveries)
+    assert request.wickets == 1
+    assert request.runs_last_18 == request.runs
+    assert request.runs_last_6 <= request.runs_last_12 <= request.runs_last_18
+    assert default_checkpoint_label(snapshot) == "innings_2_after_3_overs"
+    with pytest.raises(ValueError, match="first-innings"):
+        build_unified_prediction_request(snapshot)
+
+
+def test_t20_chase_adapter_rejects_revised_target() -> None:
+    snapshot = NormalizedLiveInningsSnapshot(
+        provider="official-feed",
+        provider_fixture_id="fixture-dls",
+        format=CricketFormat.T20,
+        match_date="2026-09-14",
+        innings_no=2,
+        batting_team="B",
+        bowling_team="A",
+        scheduled_overs=15,
+        revised_target=True,
+        deliveries=_deliveries(12),
+    )
+
+    with pytest.raises(ValueError, match="revised/DLS"):
+        build_t20_chase_prediction_request(snapshot)
 
 
 def test_odi_adapter_derives_long_windows_and_names() -> None:

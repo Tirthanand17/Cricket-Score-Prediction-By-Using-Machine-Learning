@@ -31,17 +31,27 @@ done
 
 mkdir -p "$OUTPUT_DIR"
 
+# Bound native and joblib/OpenMP worker counts. The previous unrestricted profile
+# could be killed by the Codespaces VM while ExtraTrees/XGBoost were training.
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-2}"
+export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-2}"
+export MKL_NUM_THREADS="${MKL_NUM_THREADS:-2}"
+export NUMEXPR_NUM_THREADS="${NUMEXPR_NUM_THREADS:-2}"
+export LOKY_MAX_CPU_COUNT="${LOKY_MAX_CPU_COUNT:-2}"
+
 echo "=== T20 SECOND-INNINGS RESEARCH ==="
-echo "Normalized data: $DATA_DIR"
+echo "Normalized data: /workspaces/Cricket-Score-Prediction-By-Using-Machine-Learning/data/live_runtime/context_source/processed/$MATCH_DATE/t20i"
 echo "Output:          $OUTPUT_DIR"
 echo "Final holdout:   LOCKED (not exposed by this runner)"
 echo "Revised targets: EXCLUDED from the production-candidate research contract"
 echo "Model artifact:  NOT SAVED during this selection run (avoids multi-GB disk use)"
+echo "Resource profile: CODESPACE (2-worker cap, reduced tree memory)"
 echo
 
 "$PY" "$REPO_ROOT/scripts/train_t20_chase.py" \
   --data-dir "$DATA_DIR" \
   --output-dir "$OUTPUT_DIR" \
+  --resource-profile codespace \
   --no-save-model
 
 echo
@@ -58,6 +68,7 @@ print(f"feature matches: {report.get('feature_matches')}")
 print(f"feature rows:    {report.get('feature_rows')}")
 print(f"model version:   {report.get('selection_model_version')}")
 print(f"model saved:     {report.get('selection_model_saved')}")
+print(f"resource profile:{report.get('resource_profile')}")
 print("final holdout:   LOCKED")
 
 for section in ("tuning", "calibration"):

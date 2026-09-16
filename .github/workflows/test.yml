@@ -52,7 +52,9 @@ jobs:
         run: |
           bash -n scripts/prepare_live_dashboard_codespaces.sh
           bash -n scripts/run_live_dashboard_codespaces.sh
+          bash -n scripts/build_t20_chase_production_codespaces.sh
           python -m py_compile scripts/prepare_codespaces_artifacts.py
+          python -m py_compile scripts/build_t20_chase_production.py
 
       - name: Set up Python
         uses: actions/setup-python@v5

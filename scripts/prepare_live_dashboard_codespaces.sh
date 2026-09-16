@@ -11,6 +11,7 @@ VENV="$REPO_ROOT/.venv"
 PY="$VENV/bin/python"
 MODEL_PATHS="$RUNTIME_ROOT/model_paths.json"
 ENV_FILE="$RUNTIME_ROOT/live.env"
+T20_CHASE_MODEL_PATH="$RUNTIME_ROOT/t20_chase_production/t20_chase_model.joblib"
 
 require() {
   command -v "$1" >/dev/null 2>&1 || { echo "Missing required command: $1" >&2; exit 1; }
@@ -69,8 +70,6 @@ build_dataset() {
     return
   fi
 
-  # build_parquet_dataset deliberately requires a non-existent output directory.
-  # Remove partial/previous output and let the Python builder create it atomically.
   rm -rf "$processed"
   local snapshot_id="live-$(date -u +%Y%m%dT%H%M%SZ)-$dataset"
   "$PY" "$REPO_ROOT/scripts/download_cricsheet.py" \
@@ -102,6 +101,7 @@ DATE_ROOT="$CONTEXT_ROOT/$MATCH_DATE"
 export T20_PLAYER_CONTEXT_PATH="$DATE_ROOT/t20_player_context.joblib"
 export ODI_CONTEXT_PATH="$DATE_ROOT/odi_context.joblib"
 export TEST_CONTEXT_PATH="$DATE_ROOT/test_context.joblib"
+export T20_CHASE_MODEL_PATH
 export LIVE_CONTEXT_MATCH_DATE="$MATCH_DATE"
 export LIVE_EVALUATION_DB_PATH="$RUNTIME_ROOT/live_evaluation.sqlite3"
 export API_PROXY_TARGET="http://127.0.0.1:8000"
@@ -117,8 +117,9 @@ done
 import os, pathlib, shlex, sys
 keys = [
     "LIVE_CONTEXT_MATCH_DATE", "T20_MODEL_PATH", "T20_PLAYER_CONTEXT_PATH",
-    "ODI_MODEL_PATH", "ODI_CONTEXT_PATH", "TEST_MODEL_PATH", "TEST_CONTEXT_PATH",
-    "LIVE_EVALUATION_DB_PATH", "API_PROXY_TARGET", "NEXT_PUBLIC_API_URL",
+    "T20_CHASE_MODEL_PATH", "ODI_MODEL_PATH", "ODI_CONTEXT_PATH",
+    "TEST_MODEL_PATH", "TEST_CONTEXT_PATH", "LIVE_EVALUATION_DB_PATH",
+    "API_PROXY_TARGET", "NEXT_PUBLIC_API_URL",
 ]
 path = pathlib.Path(sys.argv[1])
 path.parent.mkdir(parents=True, exist_ok=True)
@@ -130,7 +131,13 @@ PY
 
 echo
 echo "=== CODESPACES PREPARATION COMPLETE ==="
-echo "Frozen models were verified from release production-artifacts-2026-09-14-v1."
+echo "Frozen first-innings models were verified from release production-artifacts-2026-09-14-v1."
 echo "Serving contexts contain only history strictly before $MATCH_DATE."
+if [[ -f "$T20_CHASE_MODEL_PATH" ]]; then
+  echo "T20 second-innings artifact: ready"
+else
+  echo "T20 second-innings artifact: not built yet"
+  echo "Build it with: bash scripts/build_t20_chase_production_codespaces.sh"
+fi
 echo "Environment: $ENV_FILE"
 echo "Next: bash scripts/run_live_dashboard_codespaces.sh"

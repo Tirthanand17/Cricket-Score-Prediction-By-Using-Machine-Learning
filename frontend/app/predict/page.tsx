@@ -29,11 +29,15 @@ type MatchPrediction = {
   provider: string;
   fixture_id: string;
   format: "T20" | "ODI" | "TEST";
+  innings_no: number;
   status?: string | null;
   match_date: string;
   batting_team: string;
   bowling_team: string;
   venue?: string | null;
+  target_runs?: number | null;
+  runs_required?: number | null;
+  revised_target?: boolean;
   score: {
     runs: number;
     wickets: number;
@@ -112,9 +116,10 @@ export default function PredictPage() {
 
     async function loadPrediction() {
       try {
-        const response = await fetch(`${apiBase}/v1/live-prediction/matches/${encodeURIComponent(selectedId)}`, {
-          cache: "no-store",
-        });
+        const response = await fetch(
+          `${apiBase}/v1/live-prediction/matches/${encodeURIComponent(selectedId)}`,
+          { cache: "no-store" },
+        );
         const payload = await response.json();
         if (!response.ok) throw new Error(payload?.detail ?? "Live prediction unavailable");
         if (!active) return;
@@ -141,6 +146,7 @@ export default function PredictPage() {
   );
   const prediction = live?.prediction ?? null;
   const ready = live?.prediction_status === "ready" && prediction !== null;
+  const isChase = live?.format === "T20" && live?.innings_no === 2;
 
   return (
     <main className="dashboard-shell">
@@ -163,10 +169,11 @@ export default function PredictPage() {
       <section className="hero">
         <div className="hero-main">
           <p className="eyebrow">LIVE AUTO MODE</p>
-          <h1>Select the match. The rest is fetched automatically.</h1>
+          <h1>Select the match. The active innings is detected automatically.</h1>
           <p className="hero-description">
             Team names, venue, score, overs, recent-ball features and available player context are read from the
-            server-side live feed. The forecast refreshes automatically without re-entering the match state.
+            server-side live feed. T20 innings 1 and the validated standard-target T20 innings 2 model are selected
+            automatically from the current match state.
           </p>
           <div className="format-row">
             <span className="format-pill active">Live Auto</span>
@@ -200,7 +207,7 @@ export default function PredictPage() {
         ) : null}
 
         {!matchError && matches.length === 0 ? (
-          <div className="note-banner">No supported live first-innings T20, ODI or Test match is available right now.</div>
+          <div className="note-banner">No supported live T20, ODI or Test match is available right now.</div>
         ) : null}
 
         {matches.length > 0 ? (
@@ -235,7 +242,7 @@ export default function PredictPage() {
             <div className="metric-card">
               <div className="metric-label">Predicted innings total</div>
               <div className="metric-value">{ready ? prediction.point_prediction.toFixed(0) : "—"}</div>
-              <div className="metric-note">{ready ? "Frozen production model" : live.prediction_status.replaceAll("_", " ")}</div>
+              <div className="metric-note">{ready ? `Frozen model · innings ${live.innings_no}` : live.prediction_status.replaceAll("_", " ")}</div>
             </div>
             <div className="metric-card">
               <div className="metric-label">80% interval</div>
@@ -243,8 +250,8 @@ export default function PredictPage() {
               <div className="metric-note">Shown only when supplied by the validated serving contract</div>
             </div>
             <div className="metric-card">
-              <div className="metric-label">Format</div>
-              <div className="metric-value">{live.format}</div>
+              <div className="metric-label">Format / innings</div>
+              <div className="metric-value">{live.format} · {live.innings_no}</div>
               <div className="metric-note">{live.batting_team} batting</div>
             </div>
           </section>
@@ -256,7 +263,7 @@ export default function PredictPage() {
                   <h2>{live.batting_team} vs {live.bowling_team}</h2>
                   <p>{live.venue ?? selected?.venue ?? "Venue unavailable"} · {live.match_date}</p>
                 </div>
-                <span className="soft-pill">{live.prediction_status.replaceAll("_", " ")}</span>
+                <span className="soft-pill">Innings {live.innings_no} · {live.prediction_status.replaceAll("_", " ")}</span>
               </div>
 
               <div className="insight-grid">
@@ -264,8 +271,10 @@ export default function PredictPage() {
                 <div className="insight-box"><span>50% interval</span><strong>{ready ? intervalText(prediction.interval_50) : "—"}</strong></div>
                 <div className="insight-box"><span>80% interval</span><strong>{ready ? intervalText(prediction.interval_80) : "—"}</strong></div>
                 <div className="insight-box"><span>90% interval</span><strong>{ready ? intervalText(prediction.interval_90) : "—"}</strong></div>
+                {isChase ? <div className="insight-box"><span>Target</span><strong>{live.target_runs ?? "—"}</strong></div> : null}
+                {isChase ? <div className="insight-box"><span>Runs required</span><strong>{live.runs_required ?? "—"}</strong></div> : null}
                 <div className="insight-box"><span>Model</span><strong>{prediction?.model_version ?? "—"}</strong></div>
-                <div className="insight-box"><span>Context before</span><strong>{modelContext(prediction)}</strong></div>
+                <div className="insight-box"><span>Context</span><strong>{modelContext(prediction)}</strong></div>
               </div>
 
               {live.prediction_status === "context_refresh_required" ? (
@@ -274,7 +283,13 @@ export default function PredictPage() {
               {live.prediction_status === "waiting_for_validated_checkpoint" ? (
                 <div className="note-banner">Test predictions are emitted only at validated checkpoints. Next checkpoint: {live.next_checkpoint_overs ?? "—"} overs.</div>
               ) : null}
-              {live.detail && live.prediction_status !== "context_refresh_required" ? <div className="note-banner">{live.detail}</div> : null}
+              {live.prediction_status === "revised_target_not_supported" ? (
+                <div className="note-banner">This T20 chase has a revised/DLS target, which is intentionally outside the frozen innings-2 model contract.</div>
+              ) : null}
+              {live.prediction_status === "innings_model_unavailable" ? (
+                <div className="note-banner">This later innings does not yet have a separately validated production model.</div>
+              ) : null}
+              {live.detail && !["context_refresh_required", "revised_target_not_supported", "innings_model_unavailable"].includes(live.prediction_status) ? <div className="note-banner">{live.detail}</div> : null}
             </section>
 
             <section className="panel">
@@ -285,9 +300,12 @@ export default function PredictPage() {
                 </div>
               </div>
               <div className="model-meta">
+                <div className="model-row"><span>Innings</span><span>{live.innings_no}</span></div>
                 <div className="model-row"><span>Batting team</span><span>{live.batting_team}</span></div>
                 <div className="model-row"><span>Bowling team</span><span>{live.bowling_team}</span></div>
                 <div className="model-row"><span>Venue</span><span>{live.venue ?? selected?.venue ?? "—"}</span></div>
+                {isChase ? <div className="model-row"><span>Target</span><span>{live.target_runs ?? "—"}</span></div> : null}
+                {isChase ? <div className="model-row"><span>Runs required</span><span>{live.runs_required ?? "—"}</span></div> : null}
                 <div className="model-row"><span>Striker</span><span>{live.players.batter ?? "—"}</span></div>
                 <div className="model-row"><span>Non-striker</span><span>{live.players.non_striker ?? "—"}</span></div>
                 <div className="model-row"><span>Bowler</span><span>{live.players.bowler ?? "—"}</span></div>

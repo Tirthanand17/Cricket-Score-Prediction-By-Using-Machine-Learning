@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from copy import deepcopy
+
 import pytest
 
 from cricket_predictor.domain.formats import CricketFormat
@@ -66,7 +68,12 @@ def _fixture() -> dict[str, object]:
                 "batsman_two_on_creeze_id": 11,
                 "batsman": {"id": 10, "fullname": "A Batter"},
                 "bowler": {"id": 20, "fullname": "C Bowler"},
-                "score": {"name": "Wicket", "runs": 0, "is_wicket": True, "out": True},
+                "score": {
+                    "name": "Wicket",
+                    "runs": 0,
+                    "is_wicket": True,
+                    "out": True,
+                },
             },
             {
                 "id": 5,
@@ -80,11 +87,49 @@ def _fixture() -> dict[str, object]:
     }
 
 
+def _second_innings_fixture() -> dict[str, object]:
+    fixture = deepcopy(_fixture())
+    fixture["status"] = "2nd Innings"
+    fixture["runs"] = [
+        {"inning": 1, "team_id": 1, "score": 120, "wickets": 7, "overs": 20},
+        {"inning": 2, "team_id": 2, "score": 5, "wickets": 0, "overs": 0.2},
+    ]
+    balls = fixture["balls"]
+    assert isinstance(balls, list)
+    balls.extend(
+        [
+            {
+                "id": 100,
+                "scoreboard": "S2",
+                "team_id": 2,
+                "batsman_id": 10,
+                "bowler_id": 20,
+                "batsman_one_on_creeze_id": 10,
+                "batsman_two_on_creeze_id": 11,
+                "score": {"name": "1 Run", "runs": 1, "is_wicket": False},
+            },
+            {
+                "id": 101,
+                "scoreboard": "S2",
+                "team_id": 2,
+                "batsman_id": 10,
+                "bowler_id": 20,
+                "batsman_one_on_creeze_id": 10,
+                "batsman_two_on_creeze_id": 11,
+                "score": {"name": "4 Runs", "runs": 4, "is_wicket": False},
+            },
+        ]
+    )
+    return fixture
+
+
 def test_normalizes_live_first_innings_and_trims_trailing_illegal_ball() -> None:
     client = SportmonksClient(token="test-token")
     snapshot = client.normalized_snapshot(_fixture())
 
     assert snapshot.format == CricketFormat.T20
+    assert snapshot.innings_no == 1
+    assert snapshot.target_runs is None
     assert snapshot.provider_fixture_id == "77"
     assert snapshot.batting_team == "Alpha"
     assert snapshot.bowling_team == "Beta"
@@ -97,6 +142,33 @@ def test_normalizes_live_first_innings_and_trims_trailing_illegal_ball() -> None
     assert snapshot.batter_name == "A Batter"
     assert snapshot.non_striker_name == "B Batter"
     assert snapshot.bowler_name == "C Bowler"
+
+
+def test_normalizes_t20_second_innings_and_derives_standard_target() -> None:
+    client = SportmonksClient(token="test-token")
+    snapshot = client.normalized_snapshot(_second_innings_fixture())
+
+    assert snapshot.format == CricketFormat.T20
+    assert snapshot.innings_no == 2
+    assert snapshot.target_runs == 121
+    assert snapshot.revised_target is False
+    assert snapshot.batting_team == "Beta"
+    assert snapshot.bowling_team == "Alpha"
+    assert len(snapshot.deliveries) == 2
+    assert sum(item.runs_total for item in snapshot.deliveries) == 5
+    assert sum(item.is_legal for item in snapshot.deliveries) == 2
+
+
+def test_marks_dls_second_innings_as_revised_target() -> None:
+    fixture = _second_innings_fixture()
+    fixture["visitorteam_dl_data"] = {"target": 108, "overs": 15}
+    client = SportmonksClient(token="test-token")
+
+    snapshot = client.normalized_snapshot(fixture)
+
+    assert snapshot.innings_no == 2
+    assert snapshot.revised_target is True
+    assert snapshot.target_runs is None
 
 
 def test_rejects_unsupported_live_match_format() -> None:

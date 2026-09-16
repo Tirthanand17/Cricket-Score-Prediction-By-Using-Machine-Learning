@@ -12,6 +12,8 @@ from fastapi import APIRouter, HTTPException, Query, status
 from cricket_predictor.domain.formats import CricketFormat
 from cricket_predictor.live_evaluation.live_state import (
     NormalizedLiveCaptureRequest,
+    NormalizedLiveInningsSnapshot,
+    build_t20_chase_prediction_request,
     build_unified_prediction_request,
     default_checkpoint_label,
 )
@@ -26,6 +28,11 @@ from cricket_predictor.live_feed.sportmonks import (
     SportmonksClient,
     SportmonksProviderError,
 )
+from cricket_predictor.modeling.t20_chase import (
+    T20ChaseModelBundle,
+    load_t20_chase_bundle,
+)
+from cricket_predictor.service.t20_chase_predictor import predict_live_t20_chase
 
 router = APIRouter()
 evaluation_router = APIRouter(prefix="/v1/live-evaluation", tags=["live-evaluation"])
@@ -41,6 +48,20 @@ def configured_live_evaluation_store() -> LiveEvaluationStore:
 @lru_cache(maxsize=1)
 def configured_live_provider() -> SportmonksClient:
     return SportmonksClient()
+
+
+@lru_cache(maxsize=1)
+def configured_t20_chase_model() -> T20ChaseModelBundle:
+    configured = os.getenv("T20_CHASE_MODEL_PATH", "").strip()
+    if not configured:
+        raise RuntimeError("T20_CHASE_MODEL_PATH is not configured")
+    path = Path(configured)
+    if not path.is_file():
+        raise RuntimeError("configured T20 chase model is unavailable")
+    try:
+        return load_t20_chase_bundle(path)
+    except (OSError, TypeError, ValueError) as exc:
+        raise RuntimeError("failed to load configured T20 chase model") from exc
 
 
 def _public_record(row: dict[str, object]) -> LiveEvaluationRecord:
@@ -171,11 +192,15 @@ def _provider_failure(exc: SportmonksProviderError) -> HTTPException:
 
 @live_prediction_router.get("/status")
 def live_prediction_status() -> dict[str, object]:
+    chase_path = os.getenv("T20_CHASE_MODEL_PATH", "").strip()
     return {
         "provider": "sportmonks",
         "configured": bool(os.getenv("SPORTMONKS_API_TOKEN", "").strip()),
         "mode": "live_score_and_ball_by_ball",
-        "prediction_scope": "first-innings total analytics",
+        "prediction_scope": "first-innings analytics plus validated T20 second innings",
+        "t20_second_innings_model_configured": bool(
+            chase_path and Path(chase_path).is_file()
+        ),
         "credentials_exposed_to_frontend": False,
     }
 
@@ -197,12 +222,62 @@ def _test_checkpoint(legal_balls: int) -> tuple[bool, int | None]:
     return False, next((value for value in checkpoints if value > legal_balls), None)
 
 
-def _score_state(snapshot: object) -> tuple[int, int, int]:
-    deliveries = snapshot.deliveries
-    runs = sum(item.runs_total for item in deliveries)
-    wickets = sum(item.wickets for item in deliveries)
-    legal_balls = sum(item.is_legal for item in deliveries)
+def _score_state(snapshot: NormalizedLiveInningsSnapshot) -> tuple[int, int, int]:
+    runs = sum(item.runs_total for item in snapshot.deliveries)
+    wickets = sum(item.wickets for item in snapshot.deliveries)
+    legal_balls = sum(item.is_legal for item in snapshot.deliveries)
     return runs, wickets, legal_balls
+
+
+def _t20_second_innings_prediction(
+    snapshot: NormalizedLiveInningsSnapshot,
+    base: dict[str, object],
+) -> dict[str, object]:
+    if snapshot.revised_target:
+        base.update(
+            {
+                "prediction_status": "revised_target_not_supported",
+                "prediction": None,
+                "detail": (
+                    "This frozen T20 second-innings model excludes DLS/revised-target chases."
+                ),
+            }
+        )
+        return base
+
+    try:
+        request = build_t20_chase_prediction_request(snapshot)
+    except ValueError as exc:
+        base.update(
+            {
+                "prediction_status": "input_not_ready",
+                "prediction": None,
+                "detail": str(exc),
+            }
+        )
+        return base
+
+    try:
+        bundle = configured_t20_chase_model()
+        prediction = predict_live_t20_chase(request, bundle)
+    except RuntimeError:
+        base.update(
+            {
+                "prediction_status": "runtime_unavailable",
+                "prediction": None,
+                "detail": "T20 second-innings production artifact is unavailable.",
+            }
+        )
+        return base
+
+    base.update(
+        {
+            "prediction_status": "ready",
+            "prediction": prediction.model_dump(mode="json"),
+            "prediction_request": request.model_dump(mode="json"),
+        }
+    )
+    return base
 
 
 @live_prediction_router.get("/matches/{fixture_id}")
@@ -219,16 +294,23 @@ def live_match_prediction(fixture_id: str) -> dict[str, object]:
         f"{legal_balls // snapshot.balls_per_over}."
         f"{legal_balls % snapshot.balls_per_over}"
     )
+    runs_required = (
+        max(snapshot.target_runs - runs, 0) if snapshot.target_runs is not None else None
+    )
     base: dict[str, object] = {
         "provider": "sportmonks",
         "fixture_id": snapshot.provider_fixture_id,
         "format": snapshot.format.value,
+        "innings_no": snapshot.innings_no,
         "status": fixture.get("status"),
         "starting_at": fixture.get("starting_at"),
         "match_date": snapshot.match_date.isoformat(),
         "batting_team": snapshot.batting_team,
         "bowling_team": snapshot.bowling_team,
         "venue": snapshot.venue,
+        "target_runs": snapshot.target_runs,
+        "runs_required": runs_required,
+        "revised_target": snapshot.revised_target,
         "score": {
             "runs": runs,
             "wickets": wickets,
@@ -243,6 +325,22 @@ def live_match_prediction(fixture_id: str) -> dict[str, object]:
             "identity_status": snapshot.provider_identity_status,
         },
     }
+
+    if snapshot.format == CricketFormat.T20 and snapshot.innings_no == 2:
+        return _t20_second_innings_prediction(snapshot, base)
+
+    if snapshot.innings_no != 1:
+        base.update(
+            {
+                "prediction_status": "innings_model_unavailable",
+                "prediction": None,
+                "detail": (
+                    "Automatic later-innings prediction is currently validated for "
+                    "T20 innings 2 only."
+                ),
+            }
+        )
+        return base
 
     if snapshot.format == CricketFormat.TEST:
         at_checkpoint, next_checkpoint = _test_checkpoint(legal_balls)

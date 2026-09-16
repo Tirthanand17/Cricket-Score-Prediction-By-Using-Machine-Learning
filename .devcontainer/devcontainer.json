@@ -1,0 +1,14 @@
+{
+  "name": "Cricket Score Prediction Codespace",
+  "forwardPorts": [3000, 8000],
+  "portsAttributes": {
+    "3000": {
+      "label": "Live Prediction Dashboard",
+      "onAutoForward": "openBrowser"
+    },
+    "8000": {
+      "label": "FastAPI",
+      "onAutoForward": "silent"
+    }
+  }
+}

@@ -1,301 +1,146 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-type CricketFormat = "T20" | "ODI" | "TEST";
-
-type RuntimeFormat = {
-  format: CricketFormat;
-  ready: boolean;
-  reason: string;
-  model_version?: string;
-  context_before?: string;
-  context_as_of?: string;
-  prediction_policy: string;
-};
-
-type RuntimeReadiness = {
-  status: "ready" | "degraded";
-  all_formats_ready: boolean;
-  formats: RuntimeFormat[];
+type LiveMatch = {
+  fixture_id: string;
+  format: "T20" | "ODI" | "TEST";
+  local_team: string;
+  visitor_team: string;
+  status: string;
+  starting_at?: string | null;
+  venue?: string | null;
 };
 
 type Interval = { lower: number; upper: number };
 
 type Prediction = {
-  format: CricketFormat;
   point_prediction: number;
-  model_version: string;
   median?: number;
   interval_50?: Interval | null;
   interval_80?: Interval | null;
   interval_90?: Interval | null;
-  uncertainty_status?: string;
-  uncertainty_checkpoint?: string | null;
-  checkpoint?: string;
-  context_before?: string;
+  model_version?: string;
   context_as_of?: string;
+  context_before?: string;
 };
 
-type FormState = {
-  runs: string;
-  wickets: string;
-  legalBalls: string;
-  scheduledOvers: string;
-  battingTeam: string;
-  bowlingTeam: string;
-  venue: string;
-  matchDate: string;
-  runsLast6: string;
-  runsLast12: string;
-  runsLast18: string;
-  runsLast30: string;
-  runsLast60: string;
-  wicketsLast12: string;
-  wicketsLast30: string;
-  wicketsLast60: string;
-  dotRateLast12: string;
-  dotRateLast30: string;
-  boundaryRateLast12: string;
-  boundaryRateLast30: string;
-  batterId: string;
-  nonStrikerId: string;
-  bowlerId: string;
-  batterName: string;
-  nonStrikerName: string;
-  bowlerName: string;
+type MatchPrediction = {
+  provider: string;
+  fixture_id: string;
+  format: "T20" | "ODI" | "TEST";
+  status?: string | null;
+  match_date: string;
+  batting_team: string;
+  bowling_team: string;
+  venue?: string | null;
+  score: {
+    runs: number;
+    wickets: number;
+    legal_balls: number;
+    overs: string;
+    balls_per_over: number;
+  };
+  players: {
+    batter?: string | null;
+    non_striker?: string | null;
+    bowler?: string | null;
+    identity_status: string;
+  };
+  prediction_status: string;
+  prediction?: Prediction | null;
+  detail?: string;
+  next_checkpoint_overs?: number | null;
 };
 
 const apiBase = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
-const initialState: FormState = {
-  runs: "",
-  wickets: "",
-  legalBalls: "",
-  scheduledOvers: "",
-  battingTeam: "",
-  bowlingTeam: "",
-  venue: "",
-  matchDate: "",
-  runsLast6: "",
-  runsLast12: "",
-  runsLast18: "",
-  runsLast30: "",
-  runsLast60: "",
-  wicketsLast12: "",
-  wicketsLast30: "",
-  wicketsLast60: "",
-  dotRateLast12: "",
-  dotRateLast30: "",
-  boundaryRateLast12: "",
-  boundaryRateLast30: "",
-  batterId: "",
-  nonStrikerId: "",
-  bowlerId: "",
-  batterName: "",
-  nonStrikerName: "",
-  bowlerName: "",
-};
-
-const testCheckpoints = [
-  { label: "20 overs", balls: "120" },
-  { label: "40 overs", balls: "240" },
-  { label: "60 overs", balls: "360" },
-  { label: "80 overs", balls: "480" },
-  { label: "100 overs", balls: "600" },
-];
-
-function numeric(value: string, label: string): number {
-  if (value.trim() === "") {
-    throw new Error(`${label} is required`);
-  }
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) {
-    throw new Error(`${label} must be a number`);
-  }
-  return parsed;
+function intervalText(interval?: Interval | null) {
+  if (!interval) return "—";
+  return `${interval.lower.toFixed(0)} – ${interval.upper.toFixed(0)}`;
 }
 
-function requiredText(value: string, label: string): string {
-  const trimmed = value.trim();
-  if (!trimmed) {
-    throw new Error(`${label} is required`);
-  }
-  return trimmed;
-}
-
-function optionalText(value: string): string | undefined {
-  const trimmed = value.trim();
-  return trimmed || undefined;
-}
-
-function formatApiError(payload: unknown): string {
-  if (typeof payload === "string") return payload;
-  if (payload && typeof payload === "object" && "detail" in payload) {
-    const detail = (payload as { detail: unknown }).detail;
-    if (typeof detail === "string") return detail;
-    if (Array.isArray(detail)) {
-      return detail
-        .map((item) => {
-          if (item && typeof item === "object" && "msg" in item) {
-            return String((item as { msg: unknown }).msg);
-          }
-          return String(item);
-        })
-        .join("; ");
-    }
-  }
-  return "Prediction request failed";
-}
-
-function intervalLabel(interval: Interval | null | undefined) {
-  if (!interval) return "Not calibrated at this state";
-  return `${interval.lower.toFixed(1)} – ${interval.upper.toFixed(1)} runs`;
+function modelContext(prediction?: Prediction | null) {
+  return prediction?.context_before ?? prediction?.context_as_of ?? "—";
 }
 
 export default function PredictPage() {
-  const [format, setFormat] = useState<CricketFormat>("T20");
-  const [form, setForm] = useState<FormState>(initialState);
-  const [readiness, setReadiness] = useState<RuntimeReadiness | null>(null);
-  const [prediction, setPrediction] = useState<Prediction | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [matches, setMatches] = useState<LiveMatch[]>([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [live, setLive] = useState<MatchPrediction | null>(null);
+  const [matchError, setMatchError] = useState<string | null>(null);
+  const [predictionError, setPredictionError] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
   useEffect(() => {
     let active = true;
-    async function loadReadiness() {
+
+    async function loadMatches() {
       try {
-        const response = await fetch(`${apiBase}/v1/runtime/readiness`, { cache: "no-store" });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const payload = (await response.json()) as RuntimeReadiness;
-        if (active) setReadiness(payload);
-      } catch {
-        if (active) setReadiness(null);
+        const response = await fetch(`${apiBase}/v1/live-prediction/matches`, { cache: "no-store" });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload?.detail ?? "Live match feed unavailable");
+        const next = (payload.matches ?? []) as LiveMatch[];
+        if (!active) return;
+        setMatches(next);
+        setMatchError(null);
+        setSelectedId((current) => {
+          if (current && next.some((match) => match.fixture_id === current)) return current;
+          return next[0]?.fixture_id ?? "";
+        });
+      } catch (error) {
+        if (!active) return;
+        setMatchError(error instanceof Error ? error.message : "Live match feed unavailable");
       }
     }
-    void loadReadiness();
+
+    void loadMatches();
+    const timer = window.setInterval(() => void loadMatches(), 30000);
     return () => {
       active = false;
+      window.clearInterval(timer);
     };
   }, []);
 
-  const selectedRuntime = useMemo(
-    () => readiness?.formats.find((item) => item.format === format),
-    [format, readiness],
-  );
-
   useEffect(() => {
-    setPrediction(null);
-    setError(null);
-    setForm((current) => ({
-      ...initialState,
-      battingTeam: current.battingTeam,
-      bowlingTeam: current.bowlingTeam,
-      venue: current.venue,
-      matchDate:
-        format === "T20"
-          ? current.matchDate
-          : selectedRuntime?.context_before ?? current.matchDate,
-      scheduledOvers: format === "T20" ? "20" : format === "ODI" ? "50" : "",
-      legalBalls: format === "TEST" ? "120" : "",
-    }));
-  }, [format, selectedRuntime?.context_before]);
-
-  function update<K extends keyof FormState>(key: K, value: FormState[K]) {
-    setForm((current) => ({ ...current, [key]: value }));
-  }
-
-  function buildState(): Record<string, unknown> {
-    const common = {
-      runs: numeric(form.runs, "Runs"),
-      wickets: numeric(form.wickets, "Wickets"),
-      legal_balls: numeric(form.legalBalls, "Legal balls"),
-      balls_per_over: 6,
-      batting_team: requiredText(form.battingTeam, "Batting team"),
-      bowling_team: requiredText(form.bowlingTeam, "Bowling team"),
-      venue: optionalText(form.venue),
-    };
-
-    if (format === "T20") {
-      return {
-        ...common,
-        scheduled_overs: numeric(form.scheduledOvers, "Scheduled overs"),
-        runs_last_6: numeric(form.runsLast6, "Runs in last 6 legal balls"),
-        runs_last_12: numeric(form.runsLast12, "Runs in last 12 legal balls"),
-        runs_last_18: numeric(form.runsLast18, "Runs in last 18 legal balls"),
-        wickets_last_12: numeric(form.wicketsLast12, "Wickets in last 12 legal balls"),
-        dot_rate_last_12: numeric(form.dotRateLast12, "Dot rate in last 12"),
-        boundary_rate_last_12: numeric(form.boundaryRateLast12, "Boundary rate in last 12"),
-        match_date: optionalText(form.matchDate),
-        batter_id: optionalText(form.batterId),
-        non_striker_id: optionalText(form.nonStrikerId),
-        bowler_id: optionalText(form.bowlerId),
-      };
-    }
-
-    if (format === "ODI") {
-      return {
-        ...common,
-        scheduled_overs: numeric(form.scheduledOvers, "Scheduled overs"),
-        runs_last_12: numeric(form.runsLast12, "Runs in last 12 legal balls"),
-        runs_last_30: numeric(form.runsLast30, "Runs in last 30 legal balls"),
-        runs_last_60: numeric(form.runsLast60, "Runs in last 60 legal balls"),
-        wickets_last_30: numeric(form.wicketsLast30, "Wickets in last 30 legal balls"),
-        dot_rate_last_30: numeric(form.dotRateLast30, "Dot rate in last 30"),
-        boundary_rate_last_30: numeric(form.boundaryRateLast30, "Boundary rate in last 30"),
-        match_date: requiredText(form.matchDate, "Match date"),
-        batter_id: optionalText(form.batterId),
-        batter_name: optionalText(form.batterName),
-        non_striker_id: optionalText(form.nonStrikerId),
-        non_striker_name: optionalText(form.nonStrikerName),
-        bowler_id: optionalText(form.bowlerId),
-        bowler_name: optionalText(form.bowlerName),
-      };
-    }
-
-    return {
-      ...common,
-      runs_last_12: numeric(form.runsLast12, "Runs in last 12 legal balls"),
-      runs_last_30: numeric(form.runsLast30, "Runs in last 30 legal balls"),
-      runs_last_60: numeric(form.runsLast60, "Runs in last 60 legal balls"),
-      wickets_last_30: numeric(form.wicketsLast30, "Wickets in last 30 legal balls"),
-      wickets_last_60: numeric(form.wicketsLast60, "Wickets in last 60 legal balls"),
-      dot_rate_last_30: numeric(form.dotRateLast30, "Dot rate in last 30"),
-      boundary_rate_last_30: numeric(form.boundaryRateLast30, "Boundary rate in last 30"),
-      match_date: requiredText(form.matchDate, "Match date"),
-    };
-  }
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError(null);
-    setPrediction(null);
-
-    if (selectedRuntime && !selectedRuntime.ready) {
-      setError(`The ${format} runtime is not ready: ${selectedRuntime.reason.replaceAll("_", " ")}.`);
+    if (!selectedId) {
+      setLive(null);
       return;
     }
 
-    try {
-      const state = buildState();
-      setSubmitting(true);
-      const response = await fetch(`${apiBase}/v1/predict/innings-total`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ format, state }),
-      });
-      const payload = (await response.json()) as unknown;
-      if (!response.ok) throw new Error(formatApiError(payload));
-      setPrediction(payload as Prediction);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Prediction request failed");
-    } finally {
-      setSubmitting(false);
-    }
-  }
+    let active = true;
 
-  const contextDate = selectedRuntime?.context_before ?? selectedRuntime?.context_as_of;
-  const canSubmit = !submitting && selectedRuntime?.ready !== false;
+    async function loadPrediction() {
+      try {
+        const response = await fetch(`${apiBase}/v1/live-prediction/matches/${encodeURIComponent(selectedId)}`, {
+          cache: "no-store",
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload?.detail ?? "Live prediction unavailable");
+        if (!active) return;
+        setLive(payload as MatchPrediction);
+        setPredictionError(null);
+        setLastUpdated(new Date());
+      } catch (error) {
+        if (!active) return;
+        setPredictionError(error instanceof Error ? error.message : "Live prediction unavailable");
+      }
+    }
+
+    void loadPrediction();
+    const timer = window.setInterval(() => void loadPrediction(), 10000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [selectedId]);
+
+  const selected = useMemo(
+    () => matches.find((match) => match.fixture_id === selectedId) ?? null,
+    [matches, selectedId],
+  );
+  const prediction = live?.prediction ?? null;
+  const ready = live?.prediction_status === "ready" && prediction !== null;
 
   return (
     <main className="dashboard-shell">
@@ -304,245 +149,155 @@ export default function PredictPage() {
           <div className="brand-mark">CI</div>
           <div className="brand-copy">
             <strong>Cricket Intelligence</strong>
-            <span>Unified innings-total prediction</span>
+            <span>Automatic live innings-total prediction</span>
           </div>
         </div>
         <div className="topbar-actions">
+          <a className="soft-pill" href="/competition">System</a>
+          <a className="soft-pill" href="/accuracy">Accuracy</a>
           <a className="soft-pill" href="/runtime">Runtime</a>
-          <span className={`status-pill ${selectedRuntime?.ready ? "online" : ""}`}>
-            <span className="status-dot" />
-            {selectedRuntime ? (selectedRuntime.ready ? `${format} ready` : `${format} unavailable`) : "Checking runtime"}
-          </span>
+          <a className="soft-pill" href="/predict/manual">Manual fallback</a>
         </div>
       </header>
 
       <section className="hero">
         <div className="hero-main">
-          <p className="eyebrow">Format-aware serving</p>
-          <h1>Predict the innings total without flattening cricket formats.</h1>
+          <p className="eyebrow">LIVE AUTO MODE</p>
+          <h1>Select the match. The rest is fetched automatically.</h1>
           <p className="hero-description">
-            Choose the match format and enter the observed live state. The request is validated
-            again by the backend against the frozen format-specific contract before inference.
+            Team names, venue, score, overs, recent-ball features and available player context are read from the
+            server-side live feed. The forecast refreshes automatically without re-entering the match state.
           </p>
           <div className="format-row">
-            {(["T20", "ODI", "TEST"] as const).map((option) => (
-              <button
-                className={`format-pill ${format === option ? "active" : ""}`}
-                key={option}
-                type="button"
-                onClick={() => setFormat(option)}
-              >
-                {option === "TEST" ? "Test" : option}
-              </button>
-            ))}
+            <span className="format-pill active">Live Auto</span>
+            <a className="format-pill" href="/predict/manual">Manual</a>
           </div>
         </div>
 
         <aside className="hero-side">
-          <div>
-            <p className="eyebrow">Selected contract</p>
-            <h2>{format === "TEST" ? "Test" : format} runtime</h2>
-          </div>
+          <p className="eyebrow">Feed status</p>
+          <h2>{matchError ? "Provider unavailable" : `${matches.length} supported live match${matches.length === 1 ? "" : "es"}`}</h2>
           <div className="model-meta">
-            <div className="model-row">
-              <span>Runtime</span>
-              <span>{selectedRuntime?.ready ? "Ready" : selectedRuntime ? "Unavailable" : "Checking"}</span>
-            </div>
-            <div className="model-row">
-              <span>Model version</span>
-              <span>{selectedRuntime?.model_version ?? "—"}</span>
-            </div>
-            <div className="model-row">
-              <span>Context date</span>
-              <span>{contextDate ?? "—"}</span>
-            </div>
-            <div className="model-row">
-              <span>Policy</span>
-              <span>{selectedRuntime?.prediction_policy ?? "Format-specific validation"}</span>
-            </div>
+            <div className="model-row"><span>Inputs</span><span>Automatic</span></div>
+            <div className="model-row"><span>Prediction refresh</span><span>10 seconds</span></div>
+            <div className="model-row"><span>Match-list refresh</span><span>30 seconds</span></div>
+            <div className="model-row"><span>Last update</span><span>{lastUpdated ? lastUpdated.toLocaleTimeString() : "—"}</span></div>
           </div>
         </aside>
       </section>
 
-      <section className="workspace">
-        <form className="panel" onSubmit={submit}>
-          <div className="panel-heading">
-            <div>
-              <h2>{format === "TEST" ? "Test" : format} live state</h2>
-              <p>Only observed state belongs here. Do not enter a future result or terminal score.</p>
-            </div>
-            <span className="soft-pill">6-ball overs</span>
+      <section className="panel" style={{ marginTop: 24 }}>
+        <div className="panel-heading">
+          <div>
+            <h2>Choose live match</h2>
+            <p>This is the only normal input required. All model features are derived server-side.</p>
           </div>
+          <span className="soft-pill">Auto fetch</span>
+        </div>
 
-          <div className="form-section">
-            <div className="section-label">Match</div>
-            <div className="field-grid">
-              <div className="field">
-                <label htmlFor="batting-team">Batting team</label>
-                <input id="batting-team" value={form.battingTeam} onChange={(event) => update("battingTeam", event.target.value)} required />
-              </div>
-              <div className="field">
-                <label htmlFor="bowling-team">Bowling team</label>
-                <input id="bowling-team" value={form.bowlingTeam} onChange={(event) => update("bowlingTeam", event.target.value)} required />
-              </div>
-              <div className="field">
-                <label htmlFor="venue">Venue</label>
-                <input id="venue" value={form.venue} onChange={(event) => update("venue", event.target.value)} />
-              </div>
-              <div className="field">
-                <label htmlFor="match-date">Match date {format === "T20" ? "(if required by bundle)" : ""}</label>
-                <input id="match-date" type="date" value={form.matchDate} onChange={(event) => update("matchDate", event.target.value)} required={format !== "T20"} />
-                {contextDate ? <span className="helper">Configured context is scoped to {contextDate}.</span> : null}
-              </div>
+        {matchError ? (
+          <div className="note-banner">{matchError}. Check the server-side live provider configuration and retry.</div>
+        ) : null}
+
+        {!matchError && matches.length === 0 ? (
+          <div className="note-banner">No supported live first-innings T20, ODI or Test match is available right now.</div>
+        ) : null}
+
+        {matches.length > 0 ? (
+          <select
+            value={selectedId}
+            onChange={(event) => setSelectedId(event.target.value)}
+            style={{ width: "100%", padding: 14, borderRadius: 12, fontSize: 16 }}
+          >
+            {matches.map((match) => (
+              <option key={match.fixture_id} value={match.fixture_id}>
+                {match.format} · {match.local_team} vs {match.visitor_team} · {match.status}
+              </option>
+            ))}
+          </select>
+        ) : null}
+      </section>
+
+      {predictionError ? (
+        <section className="panel" style={{ marginTop: 24 }}>
+          <div className="note-banner">{predictionError}</div>
+        </section>
+      ) : null}
+
+      {live ? (
+        <>
+          <section className="kpi-grid" aria-label="Automatic live prediction results">
+            <div className="metric-card">
+              <div className="metric-label">Current score</div>
+              <div className="metric-value">{live.score.runs}/{live.score.wickets}</div>
+              <div className="metric-note">{live.score.overs} overs · {live.score.legal_balls} legal balls</div>
             </div>
-          </div>
-
-          <div className="form-section">
-            <div className="section-label">Score state</div>
-            <div className="field-grid">
-              <div className="field">
-                <label htmlFor="runs">Runs</label>
-                <input id="runs" inputMode="numeric" type="number" min="0" value={form.runs} onChange={(event) => update("runs", event.target.value)} required />
-              </div>
-              <div className="field">
-                <label htmlFor="wickets">Wickets</label>
-                <input id="wickets" inputMode="numeric" type="number" min="0" max={format === "TEST" ? 9 : 10} value={form.wickets} onChange={(event) => update("wickets", event.target.value)} required />
-              </div>
-              <div className="field">
-                <label htmlFor="legal-balls">{format === "TEST" ? "Validated checkpoint" : "Legal balls elapsed"}</label>
-                {format === "TEST" ? (
-                  <select id="legal-balls" value={form.legalBalls} onChange={(event) => update("legalBalls", event.target.value)}>
-                    {testCheckpoints.map((checkpoint) => (
-                      <option value={checkpoint.balls} key={checkpoint.balls}>{checkpoint.label} · {checkpoint.balls} balls</option>
-                    ))}
-                  </select>
-                ) : (
-                  <input id="legal-balls" inputMode="numeric" type="number" min="1" value={form.legalBalls} onChange={(event) => update("legalBalls", event.target.value)} required />
-                )}
-              </div>
-              {format !== "TEST" ? (
-                <div className="field">
-                  <label htmlFor="scheduled-overs">Scheduled overs</label>
-                  <input id="scheduled-overs" inputMode="numeric" type="number" min="1" max={format === "T20" ? 20 : 50} value={form.scheduledOvers} onChange={(event) => update("scheduledOvers", event.target.value)} required />
-                  <span className="helper">Use the actual scheduled innings length for reduced matches.</span>
-                </div>
-              ) : null}
+            <div className="metric-card">
+              <div className="metric-label">Predicted innings total</div>
+              <div className="metric-value">{ready ? prediction.point_prediction.toFixed(0) : "—"}</div>
+              <div className="metric-note">{ready ? "Frozen production model" : live.prediction_status.replaceAll("_", " ")}</div>
             </div>
-          </div>
-
-          <div className="form-section">
-            <div className="section-label">Recent legal-ball state</div>
-            {format === "T20" ? (
-              <div className="field-grid">
-                <div className="field"><label>Runs last 6</label><input type="number" min="0" value={form.runsLast6} onChange={(event) => update("runsLast6", event.target.value)} required /></div>
-                <div className="field"><label>Runs last 12</label><input type="number" min="0" value={form.runsLast12} onChange={(event) => update("runsLast12", event.target.value)} required /></div>
-                <div className="field"><label>Runs last 18</label><input type="number" min="0" value={form.runsLast18} onChange={(event) => update("runsLast18", event.target.value)} required /></div>
-                <div className="field"><label>Wickets last 12</label><input type="number" min="0" max="10" value={form.wicketsLast12} onChange={(event) => update("wicketsLast12", event.target.value)} required /></div>
-                <div className="field"><label>Dot rate last 12</label><input type="number" min="0" max="1" step="0.01" value={form.dotRateLast12} onChange={(event) => update("dotRateLast12", event.target.value)} required /><span className="helper">Enter 0–1, not a percentage.</span></div>
-                <div className="field"><label>Boundary rate last 12</label><input type="number" min="0" max="1" step="0.01" value={form.boundaryRateLast12} onChange={(event) => update("boundaryRateLast12", event.target.value)} required /><span className="helper">Enter 0–1, not a percentage.</span></div>
-              </div>
-            ) : (
-              <div className="field-grid">
-                <div className="field"><label>Runs last 12</label><input type="number" min="0" value={form.runsLast12} onChange={(event) => update("runsLast12", event.target.value)} required /></div>
-                <div className="field"><label>Runs last 30</label><input type="number" min="0" value={form.runsLast30} onChange={(event) => update("runsLast30", event.target.value)} required /></div>
-                <div className="field"><label>Runs last 60</label><input type="number" min="0" value={form.runsLast60} onChange={(event) => update("runsLast60", event.target.value)} required /></div>
-                <div className="field"><label>Wickets last 30</label><input type="number" min="0" max="10" value={form.wicketsLast30} onChange={(event) => update("wicketsLast30", event.target.value)} required /></div>
-                {format === "TEST" ? <div className="field"><label>Wickets last 60</label><input type="number" min="0" max="9" value={form.wicketsLast60} onChange={(event) => update("wicketsLast60", event.target.value)} required /></div> : null}
-                <div className="field"><label>Dot rate last 30</label><input type="number" min="0" max="1" step="0.01" value={form.dotRateLast30} onChange={(event) => update("dotRateLast30", event.target.value)} required /><span className="helper">Enter 0–1, not a percentage.</span></div>
-                <div className="field"><label>Boundary rate last 30</label><input type="number" min="0" max="1" step="0.01" value={form.boundaryRateLast30} onChange={(event) => update("boundaryRateLast30", event.target.value)} required /><span className="helper">Enter 0–1, not a percentage.</span></div>
-              </div>
-            )}
-          </div>
-
-          {format === "ODI" ? (
-            <div className="form-section">
-              <div className="section-label">Current players</div>
-              <p className="helper">For every role, provide a player ID or player name. Names are not fabricated by the UI.</p>
-              <div className="field-grid">
-                <div className="field"><label>Batter name</label><input value={form.batterName} onChange={(event) => update("batterName", event.target.value)} /></div>
-                <div className="field"><label>Batter ID</label><input value={form.batterId} onChange={(event) => update("batterId", event.target.value)} /></div>
-                <div className="field"><label>Non-striker name</label><input value={form.nonStrikerName} onChange={(event) => update("nonStrikerName", event.target.value)} /></div>
-                <div className="field"><label>Non-striker ID</label><input value={form.nonStrikerId} onChange={(event) => update("nonStrikerId", event.target.value)} /></div>
-                <div className="field"><label>Bowler name</label><input value={form.bowlerName} onChange={(event) => update("bowlerName", event.target.value)} /></div>
-                <div className="field"><label>Bowler ID</label><input value={form.bowlerId} onChange={(event) => update("bowlerId", event.target.value)} /></div>
-              </div>
+            <div className="metric-card">
+              <div className="metric-label">80% interval</div>
+              <div className="metric-value">{ready ? intervalText(prediction.interval_80) : "—"}</div>
+              <div className="metric-note">Shown only when supplied by the validated serving contract</div>
             </div>
-          ) : null}
-
-          {format === "T20" ? (
-            <div className="form-section">
-              <div className="section-label">Player context IDs</div>
-              <div className="field-grid">
-                <div className="field"><label>Batter ID</label><input value={form.batterId} onChange={(event) => update("batterId", event.target.value)} /></div>
-                <div className="field"><label>Non-striker ID</label><input value={form.nonStrikerId} onChange={(event) => update("nonStrikerId", event.target.value)} /></div>
-                <div className="field"><label>Bowler ID</label><input value={form.bowlerId} onChange={(event) => update("bowlerId", event.target.value)} /></div>
-              </div>
-              <span className="helper">A deployed player-aware T20 bundle may require these identifiers.</span>
+            <div className="metric-card">
+              <div className="metric-label">Format</div>
+              <div className="metric-value">{live.format}</div>
+              <div className="metric-note">{live.batting_team} batting</div>
             </div>
-          ) : null}
+          </section>
 
-          <button className="primary-button" type="submit" disabled={!canSubmit}>
-            {submitting ? "Predicting…" : selectedRuntime?.ready === false ? `${format} runtime unavailable` : "Predict innings total"}
-          </button>
-          {error ? <div className="error-banner">{error}</div> : null}
-          {format === "TEST" ? <div className="note-banner">Test serving is intentionally checkpoint-only. The UI does not offer intermediate overs because that would exceed the validated research contract.</div> : null}
-        </form>
-
-        <section className="result-card">
-          <div className="result-heading">
-            <div>
-              <h2>Prediction</h2>
-              <p>Point forecast and only the uncertainty information validated for this format/state.</p>
-            </div>
-            {prediction ? <span className="soft-pill">{prediction.model_version}</span> : null}
-          </div>
-
-          {!prediction ? (
-            <div className="result-empty">
-              <div>
-                <div className="empty-visual">◌</div>
-                <h3>No prediction yet</h3>
-                <p>Complete the observed match state. The backend will enforce the selected format’s frozen feature and serving contract.</p>
-              </div>
-            </div>
-          ) : (
-            <>
-              <div className="score-hero">
+          <section className="workspace">
+            <section className="result-card">
+              <div className="result-heading">
                 <div>
-                  <div className="score-label">Predicted terminal first-innings total</div>
-                  <div className="score-value">{prediction.point_prediction.toFixed(1)}<small>runs</small></div>
+                  <h2>{live.batting_team} vs {live.bowling_team}</h2>
+                  <p>{live.venue ?? selected?.venue ?? "Venue unavailable"} · {live.match_date}</p>
                 </div>
-                <div className="confidence-orb">
-                  <div><strong>{prediction.format === "TEST" ? "CP" : prediction.format}</strong><span>{prediction.checkpoint ?? prediction.uncertainty_checkpoint ?? "live state"}</span></div>
-                </div>
-              </div>
-
-              <div className="interval-stack">
-                <div className="interval-card">
-                  <div className="interval-head"><span>50% interval</span><strong>{intervalLabel(prediction.interval_50)}</strong></div>
-                </div>
-                <div className="interval-card">
-                  <div className="interval-head"><span>80% interval</span><strong>{intervalLabel(prediction.interval_80)}</strong></div>
-                </div>
-                <div className="interval-card">
-                  <div className="interval-head"><span>90% interval</span><strong>{intervalLabel(prediction.interval_90)}</strong></div>
-                </div>
+                <span className="soft-pill">{live.prediction_status.replaceAll("_", " ")}</span>
               </div>
 
               <div className="insight-grid">
-                <div className="insight-box"><span>Format</span><strong>{prediction.format === "TEST" ? "Test" : prediction.format}</strong></div>
-                <div className="insight-box"><span>Context</span><strong>{prediction.context_before ?? prediction.context_as_of ?? "Bundled"}</strong></div>
-                <div className="insight-box"><span>Uncertainty</span><strong>{prediction.uncertainty_status?.replaceAll("_", " ") ?? (prediction.checkpoint ? "checkpoint calibrated" : "calibrated")}</strong></div>
+                <div className="insight-box"><span>Point forecast</span><strong>{ready ? prediction.point_prediction.toFixed(1) : "—"}</strong></div>
+                <div className="insight-box"><span>50% interval</span><strong>{ready ? intervalText(prediction.interval_50) : "—"}</strong></div>
+                <div className="insight-box"><span>80% interval</span><strong>{ready ? intervalText(prediction.interval_80) : "—"}</strong></div>
+                <div className="insight-box"><span>90% interval</span><strong>{ready ? intervalText(prediction.interval_90) : "—"}</strong></div>
+                <div className="insight-box"><span>Model</span><strong>{prediction?.model_version ?? "—"}</strong></div>
+                <div className="insight-box"><span>Context before</span><strong>{modelContext(prediction)}</strong></div>
               </div>
 
-              {prediction.format === "ODI" && !prediction.interval_90 ? (
-                <div className="note-banner">This ODI state is between calibrated checkpoints. The validated point forecast is shown, but the service intentionally does not invent an interval for this state.</div>
+              {live.prediction_status === "context_refresh_required" ? (
+                <div className="note-banner">The model is healthy, but its strict-before-date serving context must be refreshed for {live.match_date}.</div>
               ) : null}
-              <div className="note-banner">This is a score-forecasting analytics output. It is not a generic “accuracy” percentage and does not change the frozen historical evaluation evidence.</div>
-            </>
-          )}
-        </section>
-      </section>
+              {live.prediction_status === "waiting_for_validated_checkpoint" ? (
+                <div className="note-banner">Test predictions are emitted only at validated checkpoints. Next checkpoint: {live.next_checkpoint_overs ?? "—"} overs.</div>
+              ) : null}
+              {live.detail && live.prediction_status !== "context_refresh_required" ? <div className="note-banner">{live.detail}</div> : null}
+            </section>
+
+            <section className="panel">
+              <div className="panel-heading">
+                <div>
+                  <h2>Automatically fetched state</h2>
+                  <p>No typing required for these fields.</p>
+                </div>
+              </div>
+              <div className="model-meta">
+                <div className="model-row"><span>Batting team</span><span>{live.batting_team}</span></div>
+                <div className="model-row"><span>Bowling team</span><span>{live.bowling_team}</span></div>
+                <div className="model-row"><span>Venue</span><span>{live.venue ?? selected?.venue ?? "—"}</span></div>
+                <div className="model-row"><span>Striker</span><span>{live.players.batter ?? "—"}</span></div>
+                <div className="model-row"><span>Non-striker</span><span>{live.players.non_striker ?? "—"}</span></div>
+                <div className="model-row"><span>Bowler</span><span>{live.players.bowler ?? "—"}</span></div>
+                <div className="model-row"><span>Identity mode</span><span>{live.players.identity_status.replaceAll("_", " ")}</span></div>
+                <div className="model-row"><span>Match status</span><span>{live.status ?? "live"}</span></div>
+              </div>
+            </section>
+          </section>
+        </>
+      ) : null}
     </main>
   );
 }

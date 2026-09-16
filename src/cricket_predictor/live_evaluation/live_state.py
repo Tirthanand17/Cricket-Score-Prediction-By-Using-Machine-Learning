@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
+from cricket_predictor.domain.chase_schemas import T20ChasePredictionRequest
 from cricket_predictor.domain.formats import CricketFormat
 from cricket_predictor.domain.schemas import UnifiedPredictionRequest
 
@@ -22,13 +23,13 @@ class NormalizedLiveDelivery(BaseModel):
 
 
 class NormalizedLiveInningsSnapshot(BaseModel):
-    """Provider-neutral live first-innings snapshot captured at a legal-ball endpoint."""
+    """Provider-neutral live innings snapshot captured at a legal-ball endpoint."""
 
     provider: str = Field(min_length=1, max_length=64)
     provider_fixture_id: str = Field(min_length=1, max_length=128)
     format: CricketFormat
     match_date: date
-    innings_no: Literal[1] = 1
+    innings_no: int = Field(default=1, ge=1, le=4)
     observed_live: bool = True
     batting_team: str = Field(min_length=1, max_length=100)
     bowling_team: str = Field(min_length=1, max_length=100)
@@ -36,26 +37,20 @@ class NormalizedLiveInningsSnapshot(BaseModel):
     scheduled_overs: int | None = Field(default=None, ge=1, le=50)
     balls_per_over: int = Field(default=6, ge=1, le=12)
     deliveries: list[NormalizedLiveDelivery] = Field(min_length=1)
+    target_runs: int | None = Field(default=None, ge=1)
+    revised_target: bool = False
     batter_id: str | None = Field(default=None, min_length=1, max_length=100)
     non_striker_id: str | None = Field(default=None, min_length=1, max_length=100)
     bowler_id: str | None = Field(default=None, min_length=1, max_length=100)
     batter_name: str | None = Field(default=None, min_length=1, max_length=150)
     non_striker_name: str | None = Field(default=None, min_length=1, max_length=150)
     bowler_name: str | None = Field(default=None, min_length=1, max_length=150)
-    provider_identity_status: Literal[
-        "model_native_ids",
-        "name_resolved",
-        "cold_start",
-        "not_applicable",
-    ] = "not_applicable"
+    provider_identity_status: str = Field(default="not_applicable", max_length=64)
 
     @model_validator(mode="after")
     def validate_snapshot(self) -> NormalizedLiveInningsSnapshot:
         if not self.observed_live:
-            raise ValueError(
-                "prospective capture requires a state observed while the first innings "
-                "was still live"
-            )
+            raise ValueError("prospective capture requires a state observed while the innings was live")
         sequences = [item.sequence for item in self.deliveries]
         if sequences != sorted(sequences) or len(sequences) != len(set(sequences)):
             raise ValueError("deliveries must have unique ascending sequence values")
@@ -70,6 +65,8 @@ class NormalizedLiveInningsSnapshot(BaseModel):
             self.scheduled_overs = 50
         if self.format == CricketFormat.TEST and self.scheduled_overs is not None:
             raise ValueError("Test live snapshots do not use scheduled_overs")
+        if self.innings_no == 1 and self.target_runs is not None:
+            raise ValueError("first-innings snapshots cannot carry a chase target")
         return self
 
 
@@ -120,10 +117,49 @@ def _rate(legal: list[NormalizedLiveDelivery], window: int, *, kind: str) -> flo
     return hits / len(selected)
 
 
+def build_t20_chase_prediction_request(
+    snapshot: NormalizedLiveInningsSnapshot,
+) -> T20ChasePredictionRequest:
+    """Derive the validated target-aware T20 second-innings serving request."""
+    if snapshot.format != CricketFormat.T20 or snapshot.innings_no != 2:
+        raise ValueError("T20 chase prediction requires a live T20 second-innings snapshot")
+    if snapshot.revised_target:
+        raise ValueError("revised/DLS chase targets are not supported by this frozen model")
+    if snapshot.target_runs is None:
+        raise ValueError("live T20 chase target is unavailable")
+
+    run_endpoints, wicket_endpoints, legal = _legal_endpoints(snapshot.deliveries)
+    if not legal:
+        raise ValueError("live prediction requires at least one legal delivery")
+    if snapshot.scheduled_overs is None:
+        raise ValueError("T20 chase scheduled overs are unavailable")
+
+    return T20ChasePredictionRequest(
+        runs=run_endpoints[-1],
+        wickets=wicket_endpoints[-1],
+        legal_balls=len(legal),
+        scheduled_overs=snapshot.scheduled_overs,
+        balls_per_over=snapshot.balls_per_over,
+        batting_team=snapshot.batting_team,
+        bowling_team=snapshot.bowling_team,
+        venue=snapshot.venue,
+        target_runs=snapshot.target_runs,
+        runs_last_6=_delta(run_endpoints, 6),
+        runs_last_12=_delta(run_endpoints, 12),
+        runs_last_18=_delta(run_endpoints, 18),
+        wickets_last_12=_delta(wicket_endpoints, 12),
+        dot_rate_last_12=_rate(legal, 12, kind="dot"),
+        boundary_rate_last_12=_rate(legal, 12, kind="boundary"),
+    )
+
+
 def build_unified_prediction_request(
     snapshot: NormalizedLiveInningsSnapshot,
 ) -> UnifiedPredictionRequest:
-    """Derive the exact observed state fields used by the frozen serving contracts."""
+    """Derive the exact observed first-innings fields used by frozen serving contracts."""
+    if snapshot.innings_no != 1:
+        raise ValueError("unified innings-total serving currently accepts first-innings snapshots only")
+
     run_endpoints, wicket_endpoints, legal = _legal_endpoints(snapshot.deliveries)
     if not legal:
         raise ValueError("live prediction requires at least one legal delivery")
@@ -192,7 +228,8 @@ def build_unified_prediction_request(
 
 def default_checkpoint_label(snapshot: NormalizedLiveInningsSnapshot) -> str:
     legal_balls = sum(delivery.is_legal for delivery in snapshot.deliveries)
+    prefix = "" if snapshot.innings_no == 1 else f"innings_{snapshot.innings_no}_"
     if legal_balls % snapshot.balls_per_over == 0:
         overs = legal_balls // snapshot.balls_per_over
-        return f"after_{overs}_overs"
-    return f"after_{legal_balls}_legal_balls"
+        return f"{prefix}after_{overs}_overs"
+    return f"{prefix}after_{legal_balls}_legal_balls"

@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+RUNTIME_ROOT="$REPO_ROOT/data/live_runtime"
+ENV_FILE="$RUNTIME_ROOT/live.env"
+PY="$REPO_ROOT/.venv/bin/python"
+LOG_ROOT="$RUNTIME_ROOT/logs"
+BACKEND_LOG="$LOG_ROOT/backend.log"
+FRONTEND_LOG="$LOG_ROOT/frontend.log"
+
+[[ -f "$ENV_FILE" ]] || { echo "Live runtime is not prepared. Run prepare_live_dashboard_codespaces.sh first." >&2; exit 1; }
+[[ -x "$PY" ]] || { echo "Python virtual environment is missing." >&2; exit 1; }
+# shellcheck disable=SC1090
+source "$ENV_FILE"
+
+TODAY="$(date +%F)"
+[[ "$LIVE_CONTEXT_MATCH_DATE" == "$TODAY" ]] || {
+  echo "Serving contexts are for $LIVE_CONTEXT_MATCH_DATE, not $TODAY. Re-run preparation." >&2
+  exit 1
+}
+[[ -n "${SPORTMONKS_API_TOKEN:-}" ]] || {
+  echo "SPORTMONKS_API_TOKEN is not available in this Codespace." >&2
+  exit 1
+}
+
+for name in T20_MODEL_PATH T20_PLAYER_CONTEXT_PATH ODI_MODEL_PATH ODI_CONTEXT_PATH TEST_MODEL_PATH TEST_CONTEXT_PATH; do
+  value="${!name:-}"
+  [[ -n "$value" && -e "$value" ]] || { echo "Required runtime path missing: $name" >&2; exit 1; }
+done
+
+mkdir -p "$LOG_ROOT"
+: >"$BACKEND_LOG"
+: >"$FRONTEND_LOG"
+BACKEND_PID=""
+FRONTEND_PID=""
+
+cleanup() {
+  [[ -n "$FRONTEND_PID" ]] && kill "$FRONTEND_PID" 2>/dev/null || true
+  [[ -n "$BACKEND_PID" ]] && kill "$BACKEND_PID" 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
+
+export API_PROXY_TARGET="http://127.0.0.1:8000"
+export NEXT_PUBLIC_API_URL=""
+
+echo "=== Cricket Intelligence · Codespaces Live Runtime ==="
+echo "Starting FastAPI..."
+(
+  cd "$REPO_ROOT"
+  exec "$PY" -m uvicorn backend.app.main:app --host 0.0.0.0 --port 8000
+) >"$BACKEND_LOG" 2>&1 &
+BACKEND_PID=$!
+
+for _ in $(seq 1 120); do
+  if curl -fsS http://127.0.0.1:8000/v1/runtime/readiness >"$RUNTIME_ROOT/readiness.json" 2>/dev/null; then
+    break
+  fi
+  sleep 2
+done
+curl -fsS http://127.0.0.1:8000/v1/runtime/readiness >"$RUNTIME_ROOT/readiness.json" || {
+  echo "FastAPI did not become ready. Last backend log lines:" >&2
+  tail -40 "$BACKEND_LOG" >&2
+  exit 1
+}
+
+"$PY" - "$RUNTIME_ROOT/readiness.json" <<'PY'
+import json, pathlib, sys
+payload = json.loads(pathlib.Path(sys.argv[1]).read_text())
+if not payload.get("all_formats_ready"):
+    raise SystemExit(f"One or more model runtimes are not ready: {payload}")
+print("T20/ODI/Test runtime: ready")
+PY
+
+curl -fsS http://127.0.0.1:8000/v1/live-prediction/status >"$RUNTIME_ROOT/provider.json"
+"$PY" - "$RUNTIME_ROOT/provider.json" <<'PY'
+import json, pathlib, sys
+payload = json.loads(pathlib.Path(sys.argv[1]).read_text())
+if not payload.get("configured"):
+    raise SystemExit(f"Live provider is not configured: {payload}")
+print("Live provider: configured")
+PY
+
+echo "Starting Next.js dashboard..."
+(
+  cd "$REPO_ROOT/frontend"
+  exec npm run dev -- --hostname 0.0.0.0 --port 3000
+) >"$FRONTEND_LOG" 2>&1 &
+FRONTEND_PID=$!
+
+for _ in $(seq 1 90); do
+  if curl -fsS http://127.0.0.1:3000/live >/dev/null 2>&1 && \
+     curl -fsS http://127.0.0.1:3000/v1/live-prediction/status >"$RUNTIME_ROOT/proxy-provider.json" 2>/dev/null; then
+    break
+  fi
+  sleep 2
+done
+
+curl -fsS http://127.0.0.1:3000/live >/dev/null || {
+  echo "Next.js dashboard did not become ready. Last frontend log lines:" >&2
+  tail -40 "$FRONTEND_LOG" >&2
+  exit 1
+}
+
+if [[ -n "${CODESPACE_NAME:-}" ]]; then
+  DASHBOARD_URL="https://${CODESPACE_NAME}-3000.app.github.dev/live"
+  API_URL="https://${CODESPACE_NAME}-8000.app.github.dev/v1/live-prediction/matches"
+else
+  DASHBOARD_URL="http://127.0.0.1:3000/live"
+  API_URL="http://127.0.0.1:8000/v1/live-prediction/matches"
+fi
+
+echo
+echo "=== LIVE PREDICTION DASHBOARD READY ==="
+echo "Dashboard: $DASHBOARD_URL"
+echo "API:       $API_URL"
+echo "Backend PID: $BACKEND_PID"
+echo "Frontend PID: $FRONTEND_PID"
+echo "Logs: $LOG_ROOT"
+echo "Keep this terminal running. Press Ctrl+C to stop both services."
+
+wait "$FRONTEND_PID"

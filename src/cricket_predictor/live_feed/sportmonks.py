@@ -1,0 +1,318 @@
+"""Server-side Sportmonks cricket adapter for live innings prediction.
+
+Only score, ball-by-ball, team, player and venue data are consumed. API credentials
+remain server-side and are never returned to the frontend.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import date
+from typing import Any
+
+from cricket_predictor.domain.formats import CricketFormat
+from cricket_predictor.live_evaluation.live_state import (
+    NormalizedLiveDelivery,
+    NormalizedLiveInningsSnapshot,
+)
+
+
+class SportmonksProviderError(RuntimeError):
+    """The upstream live cricket provider could not return usable data."""
+
+
+def _integer(value: object, default: int = 0) -> int:
+    if value is None or value == "":
+        return default
+    try:
+        return int(float(str(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+def _format(value: object) -> CricketFormat | None:
+    text = str(value or "").upper().replace("-", "").replace("_", "")
+    if "T20" in text:
+        return CricketFormat.T20
+    if "ODI" in text or "ONEDAY" in text:
+        return CricketFormat.ODI
+    if "TEST" in text:
+        return CricketFormat.TEST
+    return None
+
+
+def _full_name(value: object) -> str | None:
+    if not isinstance(value, dict):
+        return None
+    for key in ("fullname", "full_name", "name", "display_name"):
+        candidate = value.get(key)
+        if candidate:
+            return str(candidate)
+    first = str(value.get("firstname") or "").strip()
+    last = str(value.get("lastname") or "").strip()
+    combined = f"{first} {last}".strip()
+    return combined or None
+
+
+def _team_name(fixture: dict[str, Any], side: str) -> str:
+    nested = fixture.get(side)
+    if isinstance(nested, dict):
+        name = nested.get("name") or nested.get("code")
+        if name:
+            return str(name)
+    fallback = fixture.get(f"{side}_name")
+    return str(fallback) if fallback else side.replace("team", " team").title()
+
+
+def _lineup_names(fixture: dict[str, Any]) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for player in fixture.get("lineup") or []:
+        if not isinstance(player, dict):
+            continue
+        player_id = player.get("id")
+        name = _full_name(player)
+        if player_id is not None and name:
+            result[str(player_id)] = name
+    return result
+
+
+def _score(ball: dict[str, Any]) -> dict[str, Any]:
+    score = ball.get("score")
+    return score if isinstance(score, dict) else {}
+
+
+def _is_legal(ball: dict[str, Any]) -> bool:
+    score = _score(ball)
+    name = str(score.get("name") or "").lower()
+    is_wide = "wide" in name
+    is_no_ball = (
+        _integer(score.get("noball")) > 0
+        or _integer(score.get("noball_runs")) > 0
+        or "no ball" in name
+        or "no-ball" in name
+    )
+    return not is_wide and not is_no_ball
+
+
+def _runs_total(ball: dict[str, Any]) -> int:
+    score = _score(ball)
+    return max(0, _integer(score.get("runs")))
+
+
+def _runs_batter(ball: dict[str, Any]) -> int:
+    score = _score(ball)
+    name = str(score.get("name") or "").lower()
+    total = _runs_total(ball)
+    if "wide" in name:
+        return 0
+    byes = max(0, _integer(score.get("bye")))
+    leg_byes = max(0, _integer(score.get("leg_bye")))
+    no_ball = 1 if (
+        _integer(score.get("noball")) > 0
+        or _integer(score.get("noball_runs")) > 0
+        or "no ball" in name
+        or "no-ball" in name
+    ) else 0
+    return max(0, total - byes - leg_byes - no_ball)
+
+
+def _wickets(ball: dict[str, Any]) -> int:
+    score = _score(ball)
+    if not bool(score.get("is_wicket")):
+        return 0
+    if score.get("out") is False:
+        return 0
+    return 1
+
+
+def _first_innings_balls(fixture: dict[str, Any]) -> list[dict[str, Any]]:
+    balls = [item for item in fixture.get("balls") or [] if isinstance(item, dict)]
+    explicit = [item for item in balls if str(item.get("scoreboard") or "").upper() == "S1"]
+    selected = explicit or balls
+    if not selected:
+        raise SportmonksProviderError("live fixture has no first-innings ball data yet")
+
+    # Provider order is normally chronological. Stable id sorting is used when every
+    # item has a numeric id, otherwise the provider sequence is retained.
+    if all(item.get("id") is not None for item in selected):
+        selected = sorted(selected, key=lambda item: _integer(item.get("id")))
+
+    last_legal = -1
+    for index, ball in enumerate(selected):
+        if _is_legal(ball):
+            last_legal = index
+    if last_legal < 0:
+        raise SportmonksProviderError("first innings has not completed a legal delivery yet")
+    return selected[: last_legal + 1]
+
+
+def _scheduled_overs(fixture: dict[str, Any], format_: CricketFormat) -> int | None:
+    if format_ == CricketFormat.TEST:
+        return None
+    default = 20 if format_ == CricketFormat.T20 else 50
+    for key in ("rpc_overs", "overs", "scheduled_overs"):
+        value = _integer(fixture.get(key))
+        if 1 <= value <= default:
+            return value
+    return default
+
+
+def _match_date(fixture: dict[str, Any]) -> date:
+    raw = str(fixture.get("starting_at") or fixture.get("date") or "")[:10]
+    try:
+        return date.fromisoformat(raw)
+    except ValueError as exc:
+        raise SportmonksProviderError("fixture does not expose a valid match date") from exc
+
+
+def _player_name(ball: dict[str, Any], role: str, lineup: dict[str, str]) -> str | None:
+    nested = ball.get(role)
+    nested_name = _full_name(nested)
+    if nested_name:
+        return nested_name
+    id_key = "batsman_id" if role == "batsman" else "bowler_id"
+    player_id = ball.get(id_key)
+    return lineup.get(str(player_id)) if player_id is not None else None
+
+
+def _non_striker(ball: dict[str, Any], lineup: dict[str, str]) -> tuple[str | None, str | None]:
+    striker = ball.get("batsman_id")
+    crease = [
+        ball.get("batsman_one_on_creeze_id"),
+        ball.get("batsman_two_on_creeze_id"),
+    ]
+    for candidate in crease:
+        if candidate is not None and str(candidate) != str(striker):
+            key = str(candidate)
+            return key, lineup.get(key)
+    return None, None
+
+
+class SportmonksClient:
+    """Minimal live-cricket client with provider-specific parsing isolated here."""
+
+    def __init__(self, *, token: str | None = None, base_url: str | None = None) -> None:
+        self.token = (token or os.getenv("SPORTMONKS_API_TOKEN") or "").strip()
+        self.base_url = (
+            base_url
+            or os.getenv("SPORTMONKS_CRICKET_BASE_URL")
+            or "https://cricket.sportmonks.com/api/v2.0"
+        ).rstrip("/")
+        if not self.token:
+            raise SportmonksProviderError("SPORTMONKS_API_TOKEN is not configured")
+
+    def _get(self, path: str, *, include: str) -> object:
+        query = urllib.parse.urlencode({"api_token": self.token, "include": include})
+        url = f"{self.base_url}/{path.lstrip('/')}?{query}"
+        request = urllib.request.Request(
+            url,
+            headers={"Accept": "application/json", "User-Agent": "cricket-intelligence-live/1.0"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            raise SportmonksProviderError(f"live provider returned HTTP {exc.code}") from exc
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            raise SportmonksProviderError("live provider request failed") from exc
+        if isinstance(payload, dict) and "data" in payload:
+            return payload["data"]
+        return payload
+
+    def list_live_fixtures(self) -> list[dict[str, object]]:
+        payload = self._get(
+            os.getenv("SPORTMONKS_LIVE_PATH", "/livescores"),
+            include="localteam,visitorteam,runs,venue",
+        )
+        fixtures = payload if isinstance(payload, list) else []
+        result: list[dict[str, object]] = []
+        for fixture in fixtures:
+            if not isinstance(fixture, dict):
+                continue
+            format_ = _format(fixture.get("type"))
+            if format_ is None:
+                continue
+            result.append(
+                {
+                    "fixture_id": str(fixture.get("id")),
+                    "format": format_.value,
+                    "local_team": _team_name(fixture, "localteam"),
+                    "visitor_team": _team_name(fixture, "visitorteam"),
+                    "status": str(fixture.get("status") or "live"),
+                    "starting_at": fixture.get("starting_at"),
+                    "venue": _full_name(fixture.get("venue")),
+                }
+            )
+        return result
+
+    def get_fixture(self, fixture_id: str) -> dict[str, Any]:
+        payload = self._get(
+            f"/fixtures/{urllib.parse.quote(str(fixture_id), safe='')}",
+            include="localteam,visitorteam,runs,batting,bowling,lineup,balls,venue",
+        )
+        if not isinstance(payload, dict):
+            raise SportmonksProviderError("fixture response is not an object")
+        return payload
+
+    def normalized_snapshot(self, fixture: dict[str, Any]) -> NormalizedLiveInningsSnapshot:
+        format_ = _format(fixture.get("type"))
+        if format_ is None:
+            raise SportmonksProviderError("fixture format is not T20, ODI or Test")
+        balls = _first_innings_balls(fixture)
+        latest = balls[-1]
+        lineup = _lineup_names(fixture)
+
+        deliveries = [
+            NormalizedLiveDelivery(
+                sequence=index,
+                runs_total=_runs_total(ball),
+                runs_batter=_runs_batter(ball),
+                is_legal=_is_legal(ball),
+                wickets=_wickets(ball),
+            )
+            for index, ball in enumerate(balls, start=1)
+        ]
+
+        local_id = fixture.get("localteam_id")
+        visitor_id = fixture.get("visitorteam_id")
+        batting_id = latest.get("team_id")
+        if str(batting_id) == str(local_id):
+            batting_team = _team_name(fixture, "localteam")
+            bowling_team = _team_name(fixture, "visitorteam")
+        elif str(batting_id) == str(visitor_id):
+            batting_team = _team_name(fixture, "visitorteam")
+            bowling_team = _team_name(fixture, "localteam")
+        else:
+            batting_team = _team_name(fixture, "localteam")
+            bowling_team = _team_name(fixture, "visitorteam")
+
+        non_striker_id, non_striker_name = _non_striker(latest, lineup)
+        venue = _full_name(fixture.get("venue"))
+        batter_id = latest.get("batsman_id")
+        bowler_id = latest.get("bowler_id")
+
+        return NormalizedLiveInningsSnapshot(
+            provider="sportmonks",
+            provider_fixture_id=str(fixture.get("id")),
+            format=format_,
+            match_date=_match_date(fixture),
+            batting_team=batting_team,
+            bowling_team=bowling_team,
+            venue=venue,
+            scheduled_overs=_scheduled_overs(fixture, format_),
+            balls_per_over=max(1, _integer(fixture.get("balls_per_over"), 6)),
+            deliveries=deliveries,
+            batter_id=str(batter_id) if batter_id is not None else None,
+            non_striker_id=non_striker_id,
+            bowler_id=str(bowler_id) if bowler_id is not None else None,
+            batter_name=_player_name(latest, "batsman", lineup),
+            non_striker_name=non_striker_name,
+            bowler_name=_player_name(latest, "bowler", lineup),
+            provider_identity_status=(
+                "name_resolved" if format_ == CricketFormat.ODI else "cold_start"
+            ),
+        )

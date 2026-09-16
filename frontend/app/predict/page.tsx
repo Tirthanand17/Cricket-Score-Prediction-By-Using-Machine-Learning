@@ -207,7 +207,17 @@ export default function PredictPage() {
         ) : null}
 
         {!matchError && matches.length === 0 ? (
-          <div className="note-banner">No supported live T20, ODI or Test match is available right now.</div>
+          <div className="premium-empty-state">
+            <div className="empty-radar" />
+            <div className="empty-copy">
+              <strong>No supported match is live right now</strong>
+              <span>
+                Live T20, ODI and Test fixtures are scanned automatically. When a supported match appears,
+                it will be selectable here without refreshing the page.
+              </span>
+            </div>
+            <div className="live-scan-pill">Scanning live feed</div>
+          </div>
         ) : null}
 
         {matches.length > 0 ? (

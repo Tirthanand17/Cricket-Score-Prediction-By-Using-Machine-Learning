@@ -4,10 +4,10 @@ The live product path is separate from the college-demo/tunnel path. It runs the
 
 ## Runtime flow
 
-1. `scripts/prepare_live_dashboard.ps1` materializes the frozen production model artifacts when needed.
+1. The preparation launcher materializes the frozen production model artifacts when needed.
 2. It downloads current Cricsheet history for T20/IT20, ODI and Test.
 3. It builds normalized historical tables and strict-before-match-date serving contexts.
-4. `scripts/run_live_dashboard.ps1` loads those model/context pairs into FastAPI.
+4. The runtime launcher loads those model/context pairs into FastAPI.
 5. The backend reads live fixtures and ball-by-ball state from Sportmonks using a server-side token.
 6. The provider adapter normalizes deliveries into the project's existing `NormalizedLiveInningsSnapshot` contract.
 7. The unified T20/ODI/Test serving handler produces the first-innings total forecast.
@@ -17,22 +17,58 @@ The live provider integration consumes cricket score, delivery, player, team and
 
 ## Credentials
 
-Set the provider token in your Windows user environment or current PowerShell process. Do not place it in `.env`, source code, GitHub, frontend variables or screenshots.
+Keep `SPORTMONKS_API_TOKEN` outside the repository. On Windows, set it in the user environment or current PowerShell process. In GitHub Codespaces, add it as a repository Codespaces secret named `SPORTMONKS_API_TOKEN` and restart the Codespace. Do not place it in `.env`, source code, frontend variables, commits or screenshots.
+
+Windows example:
 
 ```powershell
 $env:SPORTMONKS_API_TOKEN="YOUR_TOKEN"
 ```
 
-The backend sends the token only to `https://cricket.sportmonks.com/api/v2.0`. The browser calls only the local FastAPI/Next.js runtime.
+Codespaces verification without exposing the value:
+
+```bash
+echo ${SPORTMONKS_API_TOKEN:+TOKEN_IS_SET}
+```
+
+The backend sends the token only to `https://cricket.sportmonks.com/api/v2.0`. The browser calls only the FastAPI/Next.js runtime.
 
 Optional provider settings:
 
-```powershell
-$env:SPORTMONKS_CRICKET_BASE_URL="https://cricket.sportmonks.com/api/v2.0"
-$env:SPORTMONKS_LIVE_PATH="/livescores"
+```text
+SPORTMONKS_CRICKET_BASE_URL=https://cricket.sportmonks.com/api/v2.0
+SPORTMONKS_LIVE_PATH=/livescores
 ```
 
-## Prepare today's serving contexts
+## GitHub Codespaces / Linux
+
+Codespaces has a dedicated runtime path and does not depend on Windows PowerShell. The preparation helper uses authenticated `gh` access to the private release, verifies every durable artifact part against its manifest, reconstructs and extracts one format at a time, then removes temporary part and ZIP bytes to reduce workspace disk pressure.
+
+From the repository root:
+
+```bash
+bash scripts/prepare_live_dashboard_codespaces.sh
+```
+
+The script creates `.venv`, installs backend/frontend dependencies, materializes the frozen T20/ODI/Test artifacts, downloads current Cricsheet histories, and creates serving contexts using only matches strictly earlier than the current date. It writes runtime-only exports to `data/live_runtime/live.env`, which is ignored by Git.
+
+Start the dashboard with:
+
+```bash
+bash scripts/run_live_dashboard_codespaces.sh
+```
+
+The launcher binds FastAPI to port 8000 and Next.js to port 3000, verifies all three frozen model runtimes and the live provider configuration, and prints the Codespaces forwarded dashboard URL when `CODESPACE_NAME` is available. Keep that terminal running while using the dashboard.
+
+The normal Codespaces dashboard URL is:
+
+```text
+https://<codespace-name>-3000.app.github.dev/live
+```
+
+Ports remain controlled by GitHub Codespaces access settings; no live-data credential is sent to the browser.
+
+## Windows preparation
 
 Run from the repository root:
 
@@ -48,7 +84,7 @@ If the frozen artifacts have not yet been materialized on the laptop:
 powershell -ExecutionPolicy Bypass -File scripts\prepare_live_dashboard.ps1 -ForceModelPreparation
 ```
 
-## Start the full live product
+## Windows launch
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\run_live_dashboard.ps1
@@ -94,6 +130,6 @@ The frozen Test contract remains checkpoint-only. Live output is emitted only at
 
 ## Daily operation
 
-Serving contexts are intentionally tied to the match date. When the date changes, rerun `prepare_live_dashboard.ps1` before starting the runtime. The launcher refuses to run today's live matches with yesterday's context.
+Serving contexts are intentionally tied to the match date. When the date changes, rerun the appropriate preparation launcher before starting the runtime. The launchers refuse to run today's live matches with yesterday's context.
 
-Generated model contexts, normalized source data, live databases and environment files live under ignored runtime directories and must not be committed.
+Generated model contexts, normalized source data, live databases, downloaded artifacts and environment files live under ignored runtime directories and must not be committed.

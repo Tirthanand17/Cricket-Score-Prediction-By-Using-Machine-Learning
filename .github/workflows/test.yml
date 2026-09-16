@@ -43,6 +43,13 @@ jobs:
             }
           }
 
+      - name: Validate Codespaces shell scripts
+        shell: bash
+        run: |
+          bash -n scripts/prepare_live_dashboard_codespaces.sh
+          bash -n scripts/run_live_dashboard_codespaces.sh
+          python -m py_compile scripts/prepare_codespaces_artifacts.py
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:

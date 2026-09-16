@@ -59,14 +59,19 @@ build_dataset() {
   local dataset="$1"
   shift
   local processed="$PROCESSED_ROOT/$dataset"
-  if [[ "${REUSE_NORMALIZED_SOURCES:-0}" == "1" && -f "$processed/deliveries.parquet" ]]; then
-    echo "Reusing normalized $dataset source: $processed"
+  if [[ "${REUSE_NORMALIZED_SOURCES:-0}" == "1" \
+    && -f "$processed/matches.parquet" \
+    && -f "$processed/innings.parquet" \
+    && -f "$processed/deliveries.parquet" \
+    && -f "$processed/dataset_manifest.json" ]]; then
+    echo "Reusing normalized $dataset source: $processed" >&2
     printf '%s\n' "$processed"
     return
   fi
 
+  # build_parquet_dataset deliberately requires a non-existent output directory.
+  # Remove partial/previous output and let the Python builder create it atomically.
   rm -rf "$processed"
-  mkdir -p "$processed"
   local snapshot_id="live-$(date -u +%Y%m%dT%H%M%SZ)-$dataset"
   "$PY" "$REPO_ROOT/scripts/download_cricsheet.py" \
     --dataset "$dataset" \

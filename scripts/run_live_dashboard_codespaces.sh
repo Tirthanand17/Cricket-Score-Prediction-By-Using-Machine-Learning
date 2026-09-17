@@ -8,10 +8,15 @@ PY="$REPO_ROOT/.venv/bin/python"
 LOG_ROOT="$RUNTIME_ROOT/logs"
 BACKEND_LOG="$LOG_ROOT/backend.log"
 FRONTEND_LOG="$LOG_ROOT/frontend.log"
+BACKEND_PID_FILE="$RUNTIME_ROOT/backend.pid"
+FRONTEND_PID_FILE="$RUNTIME_ROOT/frontend.pid"
+NEXT_BIN="$REPO_ROOT/frontend/node_modules/.bin/next"
 
 command -v curl >/dev/null 2>&1 || { echo "curl is required." >&2; exit 1; }
+command -v ss >/dev/null 2>&1 || { echo "ss is required." >&2; exit 1; }
 [[ -f "$ENV_FILE" ]] || { echo "Live runtime is not prepared. Run prepare_live_dashboard_codespaces.sh first." >&2; exit 1; }
 [[ -x "$PY" ]] || { echo "Python virtual environment is missing." >&2; exit 1; }
+[[ -x "$NEXT_BIN" ]] || { echo "Next.js dependencies are missing. Re-run preparation." >&2; exit 1; }
 # shellcheck disable=SC1090
 source "$ENV_FILE"
 
@@ -38,17 +43,77 @@ for name in T20_MODEL_PATH T20_PLAYER_CONTEXT_PATH T20_CHASE_MODEL_PATH ODI_MODE
 done
 
 mkdir -p "$LOG_ROOT"
-: >"$BACKEND_LOG"
-: >"$FRONTEND_LOG"
 BACKEND_PID=""
 FRONTEND_PID=""
+
+process_cwd() {
+  local pid="$1"
+  readlink -f "/proc/$pid/cwd" 2>/dev/null || true
+}
+
+stop_repo_pid() {
+  local pid="$1"
+  local label="$2"
+  [[ "$pid" =~ ^[0-9]+$ ]] || return 0
+  kill -0 "$pid" 2>/dev/null || return 0
+
+  local cwd
+  cwd="$(process_cwd "$pid")"
+  if [[ "$cwd" != "$REPO_ROOT" && "$cwd" != "$REPO_ROOT"/* ]]; then
+    echo "$label is using a runtime port from outside this repository (PID $pid, cwd ${cwd:-unknown})." >&2
+    return 1
+  fi
+
+  echo "Stopping stale $label process (PID $pid)..."
+  kill "$pid" 2>/dev/null || true
+  for _ in $(seq 1 20); do
+    kill -0 "$pid" 2>/dev/null || return 0
+    sleep 0.25
+  done
+  kill -9 "$pid" 2>/dev/null || true
+}
+
+listener_pids() {
+  local port="$1"
+  ss -ltnp "sport = :$port" 2>/dev/null \
+    | grep -oE 'pid=[0-9]+' \
+    | cut -d= -f2 \
+    | sort -u \
+    || true
+}
+
+release_runtime_port() {
+  local port="$1"
+  local label="$2"
+  local pid
+  while IFS= read -r pid; do
+    [[ -n "$pid" ]] || continue
+    stop_repo_pid "$pid" "$label"
+  done < <(listener_pids "$port")
+
+  sleep 0.2
+  if [[ -n "$(listener_pids "$port")" ]]; then
+    echo "Port $port is still occupied; refusing to start a second $label instance." >&2
+    ss -ltnp "sport = :$port" >&2 || true
+    exit 1
+  fi
+}
 
 cleanup() {
   [[ -n "$FRONTEND_PID" ]] && kill "$FRONTEND_PID" 2>/dev/null || true
   [[ -n "$BACKEND_PID" ]] && kill "$BACKEND_PID" 2>/dev/null || true
+  [[ -f "$FRONTEND_PID_FILE" ]] && [[ "$(cat "$FRONTEND_PID_FILE" 2>/dev/null || true)" == "$FRONTEND_PID" ]] && rm -f "$FRONTEND_PID_FILE"
+  [[ -f "$BACKEND_PID_FILE" ]] && [[ "$(cat "$BACKEND_PID_FILE" 2>/dev/null || true)" == "$BACKEND_PID" ]] && rm -f "$BACKEND_PID_FILE"
 }
 trap cleanup EXIT INT TERM
 
+# Previous interrupted SSH sessions can leave a Next.js or FastAPI listener alive.
+# Reclaim only listeners whose working directory belongs to this repository.
+release_runtime_port 3000 "Next.js"
+release_runtime_port 8000 "FastAPI"
+
+: >"$BACKEND_LOG"
+: >"$FRONTEND_LOG"
 export API_PROXY_TARGET="http://127.0.0.1:8000"
 export NEXT_PUBLIC_API_URL=""
 
@@ -59,8 +124,14 @@ echo "Starting FastAPI..."
   exec "$PY" -m uvicorn backend.app.main:app --host 0.0.0.0 --port 8000
 ) >"$BACKEND_LOG" 2>&1 &
 BACKEND_PID=$!
+printf '%s\n' "$BACKEND_PID" >"$BACKEND_PID_FILE"
 
 for _ in $(seq 1 120); do
+  if ! kill -0 "$BACKEND_PID" 2>/dev/null; then
+    echo "FastAPI exited during startup. Last backend log lines:" >&2
+    tail -40 "$BACKEND_LOG" >&2
+    exit 1
+  fi
   if curl -fsS http://127.0.0.1:8000/v1/runtime/readiness >"$RUNTIME_ROOT/readiness.json" 2>/dev/null; then
     break
   fi
@@ -109,11 +180,17 @@ PY
 echo "Starting Next.js dashboard..."
 (
   cd "$REPO_ROOT/frontend"
-  exec npm run dev -- --hostname 0.0.0.0 --port 3000
+  exec "$NEXT_BIN" dev --hostname 0.0.0.0 --port 3000
 ) >"$FRONTEND_LOG" 2>&1 &
 FRONTEND_PID=$!
+printf '%s\n' "$FRONTEND_PID" >"$FRONTEND_PID_FILE"
 
 for _ in $(seq 1 90); do
+  if ! kill -0 "$FRONTEND_PID" 2>/dev/null; then
+    echo "Next.js exited during startup. Last frontend log lines:" >&2
+    tail -40 "$FRONTEND_LOG" >&2
+    exit 1
+  fi
   if curl -fsS http://127.0.0.1:3000/live >/dev/null 2>&1 && \
      curl -fsS http://127.0.0.1:3000/v1/live-prediction/status >"$RUNTIME_ROOT/proxy-provider.json" 2>/dev/null; then
     break
@@ -123,6 +200,11 @@ done
 
 curl -fsS http://127.0.0.1:3000/live >/dev/null || {
   echo "Next.js dashboard did not become ready. Last frontend log lines:" >&2
+  tail -40 "$FRONTEND_LOG" >&2
+  exit 1
+}
+kill -0 "$FRONTEND_PID" 2>/dev/null || {
+  echo "Next.js exited after readiness. Last frontend log lines:" >&2
   tail -40 "$FRONTEND_LOG" >&2
   exit 1
 }

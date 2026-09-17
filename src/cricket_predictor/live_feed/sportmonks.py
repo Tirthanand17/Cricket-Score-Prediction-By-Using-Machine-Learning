@@ -45,6 +45,39 @@ def _format(value: object) -> CricketFormat | None:
     return None
 
 
+def _fixture_format(fixture: dict[str, Any]) -> CricketFormat | None:
+    candidates: list[object] = [fixture.get("type"), fixture.get("format")]
+    league = fixture.get("league")
+    if isinstance(league, dict):
+        candidates.extend((league.get("code"), league.get("name"), league.get("type")))
+    for candidate in candidates:
+        format_ = _format(candidate)
+        if format_ is not None:
+            return format_
+    return None
+
+
+def _is_live_status(value: object) -> bool:
+    text = str(value or "").strip().lower()
+    if not text:
+        return False
+    innings_markers = ("1st innings", "2nd innings", "3rd innings", "4th innings")
+    if any(marker in text for marker in innings_markers):
+        return True
+    return text in {
+        "innings break",
+        "tea break",
+        "lunch",
+        "dinner",
+        "stump day 1",
+        "stump day 2",
+        "stump day 3",
+        "stump day 4",
+        "int.",
+        "interrupted",
+    }
+
+
 def _full_name(value: object) -> str | None:
     if not isinstance(value, dict):
         return None
@@ -278,11 +311,15 @@ class SportmonksClient:
             or os.getenv("SPORTMONKS_CRICKET_BASE_URL")
             or "https://cricket.sportmonks.com/api/v2.0"
         ).rstrip("/")
+        self.last_live_diagnostics: dict[str, object] = {}
         if not self.token:
             raise SportmonksProviderError("SPORTMONKS_API_TOKEN is not configured")
 
-    def _get(self, path: str, *, include: str) -> object:
-        query = urllib.parse.urlencode({"api_token": self.token, "include": include})
+    def _request_payload(self, path: str, *, include: str, page: int | None = None) -> object:
+        params: dict[str, object] = {"api_token": self.token, "include": include}
+        if page is not None:
+            params["page"] = page
+        query = urllib.parse.urlencode(params)
         url = f"{self.base_url}/{path.lstrip('/')}?{query}"
         request = urllib.request.Request(
             url,
@@ -290,31 +327,83 @@ class SportmonksClient:
         )
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
-                payload = json.loads(response.read().decode("utf-8"))
+                return json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             raise SportmonksProviderError(f"live provider returned HTTP {exc.code}") from exc
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             raise SportmonksProviderError("live provider request failed") from exc
+
+    def _get(self, path: str, *, include: str) -> object:
+        payload = self._request_payload(path, include=include)
         if isinstance(payload, dict) and "data" in payload:
             return payload["data"]
         return payload
 
+    def _get_collection(self, path: str, *, include: str) -> tuple[list[dict[str, Any]], int]:
+        max_pages = max(1, min(_integer(os.getenv("SPORTMONKS_MAX_LIVE_PAGES"), 5), 25))
+        result: list[dict[str, Any]] = []
+        page = 1
+        total_pages = 1
+        while page <= min(total_pages, max_pages):
+            payload = self._request_payload(path, include=include, page=page)
+            if isinstance(payload, dict):
+                data = payload.get("data")
+                meta = payload.get("meta")
+                if isinstance(meta, dict):
+                    pagination = meta.get("pagination")
+                    if isinstance(pagination, dict):
+                        total_pages = max(1, _integer(pagination.get("total_pages"), 1))
+            else:
+                data = payload
+            if isinstance(data, list):
+                result.extend(item for item in data if isinstance(item, dict))
+            if page >= total_pages or page >= max_pages:
+                break
+            page += 1
+        return result, page
+
     def list_live_fixtures(self) -> list[dict[str, object]]:
-        payload = self._get(
-            os.getenv("SPORTMONKS_LIVE_PATH", "/livescores"),
-            include="localteam,visitorteam,runs,venue",
-        )
-        fixtures = payload if isinstance(payload, list) else []
+        include = "localteam,visitorteam,runs,venue,league"
+        override = os.getenv("SPORTMONKS_LIVE_PATH", "").strip()
+        paths = [override] if override else ["/livescores/now", "/livescores"]
+
+        raw_total = 0
+        live_candidates: list[dict[str, Any]] = []
+        paths_tried: list[str] = []
+        pages_fetched = 0
+
+        for index, path in enumerate(paths):
+            fixtures, pages = self._get_collection(path, include=include)
+            paths_tried.append(path)
+            pages_fetched += pages
+            raw_total += len(fixtures)
+
+            if override or path.rstrip("/").endswith("/now"):
+                candidates = fixtures
+            else:
+                candidates = [item for item in fixtures if _is_live_status(item.get("status"))]
+            live_candidates.extend(candidates)
+
+            # `/livescores/now` is the authoritative in-play endpoint. Only hit the
+            # all-day fallback if it returned no fixtures at all.
+            if not override and index == 0 and fixtures:
+                break
+
         result: list[dict[str, object]] = []
-        for fixture in fixtures:
-            if not isinstance(fixture, dict):
-                continue
-            format_ = _format(fixture.get("type"))
+        seen: set[str] = set()
+        unsupported = 0
+        for fixture in live_candidates:
+            format_ = _fixture_format(fixture)
             if format_ is None:
+                unsupported += 1
                 continue
+            fixture_id = str(fixture.get("id") or "").strip()
+            if not fixture_id or fixture_id in seen:
+                continue
+            seen.add(fixture_id)
             result.append(
                 {
-                    "fixture_id": str(fixture.get("id")),
+                    "fixture_id": fixture_id,
                     "format": format_.value,
                     "local_team": _team_name(fixture, "localteam"),
                     "visitor_team": _team_name(fixture, "visitorteam"),
@@ -323,6 +412,25 @@ class SportmonksClient:
                     "venue": _full_name(fixture.get("venue")),
                 }
             )
+
+        if result:
+            reason = "ready"
+        elif raw_total == 0:
+            reason = "provider_returned_no_fixtures"
+        elif not live_candidates:
+            reason = "provider_returned_no_in_play_fixtures"
+        else:
+            reason = "provider_returned_only_unsupported_formats"
+
+        self.last_live_diagnostics = {
+            "paths_tried": paths_tried,
+            "pages_fetched": pages_fetched,
+            "raw_fixture_count": raw_total,
+            "live_candidate_count": len(live_candidates),
+            "supported_fixture_count": len(result),
+            "unsupported_fixture_count": unsupported,
+            "reason": reason,
+        }
         return result
 
     def get_fixture(self, fixture_id: str) -> dict[str, Any]:
@@ -335,7 +443,7 @@ class SportmonksClient:
         return payload
 
     def normalized_snapshot(self, fixture: dict[str, Any]) -> NormalizedLiveInningsSnapshot:
-        format_ = _format(fixture.get("type"))
+        format_ = _fixture_format(fixture)
         if format_ is None:
             raise SportmonksProviderError("fixture format is not T20, ODI or Test")
         innings_no = _active_innings_no(fixture)

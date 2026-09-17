@@ -61,7 +61,8 @@ def _is_live_status(value: object) -> bool:
     text = str(value or "").strip().lower()
     if not text:
         return False
-    if any(marker in text for marker in ("1st innings", "2nd innings", "3rd innings", "4th innings")):
+    innings_markers = ("1st innings", "2nd innings", "3rd innings", "4th innings")
+    if any(marker in text for marker in innings_markers):
         return True
     return text in {
         "innings break",

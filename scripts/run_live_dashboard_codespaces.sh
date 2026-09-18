@@ -10,6 +10,9 @@ BACKEND_LOG="$LOG_ROOT/backend.log"
 FRONTEND_LOG="$LOG_ROOT/frontend.log"
 
 command -v curl >/dev/null 2>&1 || { echo "curl is required." >&2; exit 1; }
+command -v pgrep >/dev/null 2>&1 || { echo "pgrep is required." >&2; exit 1; }
+command -v pkill >/dev/null 2>&1 || { echo "pkill is required." >&2; exit 1; }
+command -v ss >/dev/null 2>&1 || { echo "ss is required." >&2; exit 1; }
 [[ -f "$ENV_FILE" ]] || { echo "Live runtime is not prepared. Run prepare_live_dashboard_codespaces.sh first." >&2; exit 1; }
 [[ -x "$PY" ]] || { echo "Python virtual environment is missing." >&2; exit 1; }
 # shellcheck disable=SC1090
@@ -37,6 +40,43 @@ for name in T20_MODEL_PATH T20_PLAYER_CONTEXT_PATH T20_CHASE_MODEL_PATH ODI_MODE
   fi
 done
 
+stop_matching_processes() {
+  local label="$1"
+  local pattern="$2"
+  if ! pgrep -f "$pattern" >/dev/null 2>&1; then
+    return 0
+  fi
+  echo "Stopping stale $label process from an earlier dashboard run..."
+  pkill -TERM -f "$pattern" 2>/dev/null || true
+  for _ in $(seq 1 20); do
+    if ! pgrep -f "$pattern" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 0.25
+  done
+  pkill -KILL -f "$pattern" 2>/dev/null || true
+}
+
+ensure_port_free() {
+  local port="$1"
+  if ss -ltn | awk -v suffix=":$port" 'NR > 1 && $4 ~ suffix "$" { found=1 } END { exit found ? 0 : 1 }'; then
+    echo "Port $port is still in use after stale-runtime cleanup." >&2
+    echo "Listener details:" >&2
+    ss -ltnp | grep -E ":${port}([[:space:]]|$)" >&2 || true
+    exit 1
+  fi
+}
+
+# A disconnected SSH session can leave npm/Next or uvicorn alive. Starting a new
+# launcher on top of those processes makes readiness checks hit the old server,
+# then the new process exits with EADDRINUSE. Clean only this launcher's known
+# command lines before binding the fixed development ports.
+stop_matching_processes "Next.js" 'next dev --hostname 0\.0\.0\.0 --port 3000'
+stop_matching_processes "npm dev" 'npm run dev -- --hostname 0\.0\.0\.0 --port 3000'
+stop_matching_processes "FastAPI" 'uvicorn backend\.app\.main:app --host 0\.0\.0\.0 --port 8000'
+ensure_port_free 3000
+ensure_port_free 8000
+
 mkdir -p "$LOG_ROOT"
 : >"$BACKEND_LOG"
 : >"$FRONTEND_LOG"
@@ -61,6 +101,11 @@ echo "Starting FastAPI..."
 BACKEND_PID=$!
 
 for _ in $(seq 1 120); do
+  if ! kill -0 "$BACKEND_PID" 2>/dev/null; then
+    echo "FastAPI exited before becoming ready. Last backend log lines:" >&2
+    tail -40 "$BACKEND_LOG" >&2
+    exit 1
+  fi
   if curl -fsS http://127.0.0.1:8000/v1/runtime/readiness >"$RUNTIME_ROOT/readiness.json" 2>/dev/null; then
     break
   fi
@@ -68,6 +113,11 @@ for _ in $(seq 1 120); do
 done
 curl -fsS http://127.0.0.1:8000/v1/runtime/readiness >"$RUNTIME_ROOT/readiness.json" || {
   echo "FastAPI did not become ready. Last backend log lines:" >&2
+  tail -40 "$BACKEND_LOG" >&2
+  exit 1
+}
+kill -0 "$BACKEND_PID" 2>/dev/null || {
+  echo "FastAPI exited after readiness probe. Last backend log lines:" >&2
   tail -40 "$BACKEND_LOG" >&2
   exit 1
 }
@@ -114,6 +164,11 @@ echo "Starting Next.js dashboard..."
 FRONTEND_PID=$!
 
 for _ in $(seq 1 90); do
+  if ! kill -0 "$FRONTEND_PID" 2>/dev/null; then
+    echo "Next.js exited before becoming ready. Last frontend log lines:" >&2
+    tail -40 "$FRONTEND_LOG" >&2
+    exit 1
+  fi
   if curl -fsS http://127.0.0.1:3000/live >/dev/null 2>&1 && \
      curl -fsS http://127.0.0.1:3000/v1/live-prediction/status >"$RUNTIME_ROOT/proxy-provider.json" 2>/dev/null; then
     break
@@ -124,6 +179,16 @@ done
 curl -fsS http://127.0.0.1:3000/live >/dev/null || {
   echo "Next.js dashboard did not become ready. Last frontend log lines:" >&2
   tail -40 "$FRONTEND_LOG" >&2
+  exit 1
+}
+kill -0 "$FRONTEND_PID" 2>/dev/null || {
+  echo "Next.js exited after readiness probe. Last frontend log lines:" >&2
+  tail -40 "$FRONTEND_LOG" >&2
+  exit 1
+}
+kill -0 "$BACKEND_PID" 2>/dev/null || {
+  echo "FastAPI exited while the frontend was starting. Last backend log lines:" >&2
+  tail -40 "$BACKEND_LOG" >&2
   exit 1
 }
 

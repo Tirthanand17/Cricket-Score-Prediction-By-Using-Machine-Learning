@@ -467,6 +467,7 @@ export default function PredictPage() {
               </div>
             </section>
 
+          ) : null}
           <section className="workspace">
             <section className="result-card">
               <div className="result-heading">

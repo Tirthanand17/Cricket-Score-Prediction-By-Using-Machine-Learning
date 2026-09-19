@@ -252,8 +252,16 @@ def _first_innings_total(fixture: dict[str, Any]) -> int | None:
     return None
 
 
+def _dl_data_is_populated(value: object) -> bool:
+    if not isinstance(value, dict):
+        return False
+    return any(value.get(key) not in (None, "") for key in ("score", "overs", "target"))
+
+
 def _has_revised_target(fixture: dict[str, Any]) -> bool:
-    if fixture.get("localteam_dl_data") or fixture.get("visitorteam_dl_data"):
+    if _dl_data_is_populated(fixture.get("localteam_dl_data")):
+        return True
+    if _dl_data_is_populated(fixture.get("visitorteam_dl_data")):
         return True
     text = f"{fixture.get('status') or ''} {fixture.get('note') or ''}".lower()
     return any(marker in text for marker in ("dls", "d/l", "duckworth"))

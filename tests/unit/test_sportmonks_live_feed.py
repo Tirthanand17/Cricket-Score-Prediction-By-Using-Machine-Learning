@@ -159,6 +159,27 @@ def test_normalizes_t20_second_innings_and_derives_standard_target() -> None:
     assert sum(item.is_legal for item in snapshot.deliveries) == 2
 
 
+def test_ignores_empty_dl_placeholders_for_standard_chase() -> None:
+    fixture = _second_innings_fixture()
+    fixture["localteam_dl_data"] = {
+        "score": None,
+        "overs": None,
+        "wickets_out": None,
+    }
+    fixture["visitorteam_dl_data"] = {
+        "score": None,
+        "overs": None,
+        "wickets_out": None,
+    }
+    client = SportmonksClient(token="test-token")
+
+    snapshot = client.normalized_snapshot(fixture)
+
+    assert snapshot.innings_no == 2
+    assert snapshot.revised_target is False
+    assert snapshot.target_runs == 121
+
+
 def test_marks_dls_second_innings_as_revised_target() -> None:
     fixture = _second_innings_fixture()
     fixture["visitorteam_dl_data"] = {"target": 108, "overs": 15}

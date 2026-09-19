@@ -370,11 +370,21 @@ class SportmonksClient:
         raw_total = 0
         live_candidates: list[dict[str, Any]] = []
         paths_tried: list[str] = []
+        path_errors: dict[str, str] = {}
         pages_fetched = 0
+        successful_paths = 0
 
         for index, path in enumerate(paths):
-            fixtures, pages = self._get_collection(path, include=include)
             paths_tried.append(path)
+            try:
+                fixtures, pages = self._get_collection(path, include=include)
+            except SportmonksProviderError as exc:
+                path_errors[path] = str(exc)
+                if override:
+                    break
+                continue
+
+            successful_paths += 1
             pages_fetched += pages
             raw_total += len(fixtures)
 
@@ -388,6 +398,19 @@ class SportmonksClient:
             # all-day fallback if it returned no fixtures at all.
             if not override and index == 0 and fixtures:
                 break
+
+        if successful_paths == 0:
+            self.last_live_diagnostics = {
+                "paths_tried": paths_tried,
+                "pages_fetched": pages_fetched,
+                "raw_fixture_count": 0,
+                "live_candidate_count": 0,
+                "supported_fixture_count": 0,
+                "unsupported_fixture_count": 0,
+                "path_errors": path_errors,
+                "reason": "provider_request_failed",
+            }
+            raise SportmonksProviderError("live provider discovery failed for all endpoints")
 
         result: list[dict[str, object]] = []
         seen: set[str] = set()
@@ -429,6 +452,7 @@ class SportmonksClient:
             "live_candidate_count": len(live_candidates),
             "supported_fixture_count": len(result),
             "unsupported_fixture_count": unsupported,
+            "path_errors": path_errors,
             "reason": reason,
         }
         return result

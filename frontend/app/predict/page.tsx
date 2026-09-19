@@ -68,6 +68,93 @@ function modelContext(prediction?: Prediction | null) {
   return prediction?.context_before ?? prediction?.context_as_of ?? "—";
 }
 
+const T20_QUICK_OVERS = [5, 10, 15, 20] as const;
+
+function clamp(value: number, lower: number, upper: number) {
+  return Math.min(Math.max(value, lower), upper);
+}
+
+type CheckpointOutlook = {
+  over: number;
+  projectedRuns: number;
+  interval80: Interval | null;
+  expectedWickets: number;
+  wicketRange: { lower: number; upper: number };
+  projectedRunRate: number;
+};
+
+function buildT20CheckpointOutlook(
+  live: MatchPrediction,
+  prediction: Prediction,
+  over: number,
+): CheckpointOutlook | null {
+  if (live.format !== "T20") return null;
+  const ballsPerOver = Math.max(live.score.balls_per_over || 6, 1);
+  const currentBalls = live.score.legal_balls;
+  const targetBalls = over * ballsPerOver;
+  const scheduledBalls = 20 * ballsPerOver;
+  if (targetBalls <= currentBalls || currentBalls >= scheduledBalls) return null;
+
+  const futureBalls = Math.min(targetBalls, scheduledBalls) - currentBalls;
+  const currentRuns = live.score.runs;
+  const currentRunRate = currentBalls > 0 ? (currentRuns * ballsPerOver) / currentBalls : 0;
+  const ballsRemaining = Math.max(scheduledBalls - currentBalls, 1);
+  const requiredRunRate =
+    live.innings_no === 2 && live.runs_required != null
+      ? (live.runs_required * ballsPerOver) / ballsRemaining
+      : currentRunRate;
+
+  const blendedRunRate =
+    live.innings_no === 2
+      ? Math.max(0, currentRunRate * 0.65 + requiredRunRate * 0.35)
+      : Math.max(0, currentRunRate);
+  const rawProjection = currentRuns + (blendedRunRate * futureBalls) / ballsPerOver;
+  const terminalPoint = Math.max(currentRuns, prediction.point_prediction);
+  const chaseCap =
+    live.innings_no === 2 && live.target_runs != null ? live.target_runs + 5 : Number.POSITIVE_INFINITY;
+  const projectedRuns = Math.min(rawProjection, terminalPoint, chaseCap);
+
+  const sourceInterval = prediction.interval_80 ?? prediction.interval_90 ?? prediction.interval_50 ?? null;
+  let interval80: Interval | null = null;
+  if (sourceInterval) {
+    const finalHalfWidth = Math.max((sourceInterval.upper - sourceInterval.lower) / 2, 0);
+    const horizonFraction = clamp(futureBalls / ballsRemaining, 0, 1);
+    const halfWidth = finalHalfWidth * Math.sqrt(horizonFraction);
+    const upperCap = Math.min(sourceInterval.upper, chaseCap);
+    interval80 = {
+      lower: Math.max(currentRuns, projectedRuns - halfWidth),
+      upper: Math.max(projectedRuns, Math.min(projectedRuns + halfWidth, upperCap)),
+    };
+  }
+
+  // Smoothed wicket pace: current innings evidence plus a weak one-wicket-per-24-ball prior.
+  // This is intentionally presented as a scenario estimate, not a separately calibrated model.
+  const wicketHazard = clamp(
+    (live.score.wickets + 1) / (Math.max(currentBalls, 0) + 24),
+    0.01,
+    0.12,
+  );
+  const expectedAddedWickets = Math.min(
+    10 - live.score.wickets,
+    wicketHazard * futureBalls,
+  );
+  const expectedWickets = Math.min(10, live.score.wickets + expectedAddedWickets);
+  const spread = Math.sqrt(Math.max(expectedAddedWickets, 0.5));
+  const wicketRange = {
+    lower: live.score.wickets,
+    upper: Math.min(10, Math.ceil(expectedWickets + spread)),
+  };
+
+  return {
+    over,
+    projectedRuns,
+    interval80,
+    expectedWickets,
+    wicketRange,
+    projectedRunRate: blendedRunRate,
+  };
+}
+
 export default function PredictPage() {
   const [matches, setMatches] = useState<LiveMatch[]>([]);
   const [selectedId, setSelectedId] = useState("");
@@ -75,6 +162,7 @@ export default function PredictPage() {
   const [matchError, setMatchError] = useState<string | null>(null);
   const [predictionError, setPredictionError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [checkpointOver, setCheckpointOver] = useState(10);
 
   useEffect(() => {
     let active = true;
@@ -149,6 +237,29 @@ export default function PredictPage() {
   const isChase = live?.format === "T20" && live?.innings_no === 2;
   const waitingForNext = live?.prediction_status === "innings_complete_waiting_for_next";
   const inningsComplete = waitingForNext || live?.prediction_status === "innings_complete";
+
+  useEffect(() => {
+    if (!live || live.format !== "T20") return;
+    const ballsPerOver = Math.max(live.score.balls_per_over || 6, 1);
+    const currentBalls = live.score.legal_balls;
+    setCheckpointOver((current) => {
+      if (current * ballsPerOver > currentBalls && current <= 20) return current;
+      const nextQuick = T20_QUICK_OVERS.find((over) => over * ballsPerOver > currentBalls);
+      return nextQuick ?? Math.min(20, Math.floor(currentBalls / ballsPerOver) + 1);
+    });
+  }, [live?.fixture_id, live?.innings_no, live?.score.legal_balls, live?.score.balls_per_over]);
+
+  const checkpointOptions = useMemo(() => {
+    if (!live || live.format !== "T20") return [] as number[];
+    const ballsPerOver = Math.max(live.score.balls_per_over || 6, 1);
+    const firstFutureOver = Math.max(1, Math.floor(live.score.legal_balls / ballsPerOver) + 1);
+    return Array.from({ length: Math.max(0, 20 - firstFutureOver + 1) }, (_, index) => firstFutureOver + index);
+  }, [live?.format, live?.score.legal_balls, live?.score.balls_per_over]);
+
+  const checkpointOutlook = useMemo(() => {
+    if (!live || !prediction || !ready || live.format !== "T20") return null;
+    return buildT20CheckpointOutlook(live, prediction, checkpointOver);
+  }, [live, prediction, ready, checkpointOver]);
 
   return (
     <main className="dashboard-shell">
@@ -279,6 +390,82 @@ export default function PredictPage() {
               <div className="metric-note">{live.batting_team} batting</div>
             </div>
           </section>
+
+          {live.format === "T20" && ready && checkpointOutlook ? (
+            <section className="panel" style={{ marginTop: 24 }}>
+              <div className="panel-heading">
+                <div>
+                  <h2>Upcoming-over checkpoint outlook</h2>
+                  <p>
+                    Pick a future over to estimate the score and wickets by that checkpoint.
+                    Quick checkpoints are 5, 10, 15 and 20 overs; any future whole over can be selected manually.
+                  </p>
+                </div>
+                <span className="soft-pill">T20 scenario view</span>
+              </div>
+
+              <div className="format-row" style={{ marginBottom: 16 }}>
+                {T20_QUICK_OVERS.map((over) => {
+                  const passed = over * live.score.balls_per_over <= live.score.legal_balls;
+                  return (
+                    <button
+                      key={over}
+                      type="button"
+                      className={`format-pill ${checkpointOver === over ? "active" : ""}`}
+                      disabled={passed}
+                      onClick={() => setCheckpointOver(over)}
+                      style={{ opacity: passed ? 0.45 : 1, cursor: passed ? "not-allowed" : "pointer" }}
+                    >
+                      {over} overs
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginBottom: 18 }}>
+                <label htmlFor="checkpoint-over" style={{ fontSize: 13, opacity: 0.8 }}>Custom future over</label>
+                <select
+                  id="checkpoint-over"
+                  value={checkpointOver}
+                  onChange={(event) => setCheckpointOver(Number(event.target.value))}
+                  style={{ minWidth: 140, padding: 10, borderRadius: 10 }}
+                >
+                  {checkpointOptions.map((over) => (
+                    <option key={over} value={over}>{over} overs</option>
+                  ))}
+                </select>
+                <span className="soft-pill">
+                  Current: {live.score.overs} ov · Selected: {checkpointOver} ov
+                </span>
+              </div>
+
+              <div className="insight-grid">
+                <div className="insight-box">
+                  <span>Projected score by {checkpointOver} ov</span>
+                  <strong>{checkpointOutlook.projectedRuns.toFixed(0)}/{checkpointOutlook.expectedWickets.toFixed(1)}</strong>
+                </div>
+                <div className="insight-box">
+                  <span>Derived 80% run range</span>
+                  <strong>{checkpointOutlook.interval80 ? intervalText(checkpointOutlook.interval80) : "—"}</strong>
+                </div>
+                <div className="insight-box">
+                  <span>Expected wickets by {checkpointOver} ov</span>
+                  <strong>{checkpointOutlook.expectedWickets.toFixed(1)}</strong>
+                </div>
+                <div className="insight-box">
+                  <span>Wicket scenario range</span>
+                  <strong>{checkpointOutlook.wicketRange.lower} – {checkpointOutlook.wicketRange.upper}</strong>
+                </div>
+                <div className="insight-box">
+                  <span>Projected scoring pace</span>
+                  <strong>{checkpointOutlook.projectedRunRate.toFixed(2)} RPO</strong>
+                </div>
+              </div>
+
+              <div className="note-banner" style={{ marginTop: 16 }}>
+                Checkpoint values are derived scenario estimates from the frozen innings-total forecast and current live pace. They are not a separately calibrated over-by-over model, so use the 80% range rather than treating the point estimate as exact.
+              </div>
+            </section>
 
           <section className="workspace">
             <section className="result-card">

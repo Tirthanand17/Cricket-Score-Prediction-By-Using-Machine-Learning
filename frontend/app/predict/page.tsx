@@ -147,6 +147,8 @@ export default function PredictPage() {
   const prediction = live?.prediction ?? null;
   const ready = live?.prediction_status === "ready" && prediction !== null;
   const isChase = live?.format === "T20" && live?.innings_no === 2;
+  const waitingForNext = live?.prediction_status === "innings_complete_waiting_for_next";
+  const inningsComplete = waitingForNext || live?.prediction_status === "innings_complete";
 
   return (
     <main className="dashboard-shell">
@@ -250,14 +252,26 @@ export default function PredictPage() {
               <div className="metric-note">{live.score.overs} overs · {live.score.legal_balls} legal balls</div>
             </div>
             <div className="metric-card">
-              <div className="metric-label">Predicted innings total</div>
-              <div className="metric-value">{ready ? prediction.point_prediction.toFixed(0) : "—"}</div>
-              <div className="metric-note">{ready ? `Frozen model · innings ${live.innings_no}` : live.prediction_status.replaceAll("_", " ")}</div>
+              <div className="metric-label">{inningsComplete ? "Innings status" : "Predicted innings total"}</div>
+              <div className="metric-value">{inningsComplete ? "Complete" : ready ? prediction.point_prediction.toFixed(0) : "—"}</div>
+              <div className="metric-note">
+                {waitingForNext
+                  ? "Waiting for innings 2 to begin"
+                  : inningsComplete
+                    ? "No further innings-total prediction is required"
+                    : ready
+                      ? `Frozen model · innings ${live.innings_no}`
+                      : live.prediction_status.replaceAll("_", " ")}
+              </div>
             </div>
             <div className="metric-card">
-              <div className="metric-label">80% interval</div>
-              <div className="metric-value">{ready ? intervalText(prediction.interval_80) : "—"}</div>
-              <div className="metric-note">Shown only when supplied by the validated serving contract</div>
+              <div className="metric-label">{waitingForNext ? "Next prediction" : "80% interval"}</div>
+              <div className="metric-value">{waitingForNext ? "Innings 2" : ready ? intervalText(prediction.interval_80) : "—"}</div>
+              <div className="metric-note">
+                {waitingForNext
+                  ? "T20 chase model activates after the first legal delivery for a standard target"
+                  : "Shown only when supplied by the validated serving contract"}
+              </div>
             </div>
             <div className="metric-card">
               <div className="metric-label">Format / innings</div>
@@ -287,6 +301,14 @@ export default function PredictPage() {
                 <div className="insight-box"><span>Context</span><strong>{modelContext(prediction)}</strong></div>
               </div>
 
+              {waitingForNext ? (
+                <div className="note-banner">
+                  Innings {live.innings_no} is complete at {live.score.runs}/{live.score.wickets}. Waiting for innings 2 to begin. The dashboard will switch automatically when the provider supplies the first legal delivery.
+                </div>
+              ) : null}
+              {live.prediction_status === "innings_complete" ? (
+                <div className="note-banner">This innings is complete. The displayed score is final, so no further innings-total forecast is required.</div>
+              ) : null}
               {live.prediction_status === "context_refresh_required" ? (
                 <div className="note-banner">The model is healthy, but its strict-before-date serving context must be refreshed for {live.match_date}.</div>
               ) : null}
@@ -299,7 +321,13 @@ export default function PredictPage() {
               {live.prediction_status === "innings_model_unavailable" ? (
                 <div className="note-banner">This later innings does not yet have a separately validated production model.</div>
               ) : null}
-              {live.detail && !["context_refresh_required", "revised_target_not_supported", "innings_model_unavailable"].includes(live.prediction_status) ? <div className="note-banner">{live.detail}</div> : null}
+              {live.detail && ![
+                "context_refresh_required",
+                "revised_target_not_supported",
+                "innings_model_unavailable",
+                "innings_complete_waiting_for_next",
+                "innings_complete",
+              ].includes(live.prediction_status) ? <div className="note-banner">{live.detail}</div> : null}
             </section>
 
             <section className="panel">

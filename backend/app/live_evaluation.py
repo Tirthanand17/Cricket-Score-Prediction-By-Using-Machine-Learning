@@ -244,7 +244,11 @@ def _limited_overs_innings_complete(
         return True
     if wickets >= 10:
         return True
-    if snapshot.innings_no == 2 and snapshot.target_runs is not None and runs >= snapshot.target_runs:
+    if (
+        snapshot.innings_no == 2
+        and snapshot.target_runs is not None
+        and runs >= snapshot.target_runs
+    ):
         return True
     if snapshot.scheduled_overs is None:
         return False
@@ -358,7 +362,8 @@ def live_match_prediction(fixture_id: str) -> dict[str, object]:
         if snapshot.innings_no == 1:
             detail = (
                 f"Innings 1 is complete at {runs}/{wickets}. Waiting for innings 2 to begin; "
-                "the T20 chase model will activate after the first legal delivery for a standard target."
+                "the T20 chase model will activate after the first legal delivery for a "
+                "standard target."
             )
             prediction_status = "innings_complete_waiting_for_next"
         else:

@@ -229,6 +229,28 @@ def _score_state(snapshot: NormalizedLiveInningsSnapshot) -> tuple[int, int, int
     return runs, wickets, legal_balls
 
 
+def _limited_overs_innings_complete(
+    snapshot: NormalizedLiveInningsSnapshot,
+    *,
+    wickets: int,
+    legal_balls: int,
+    fixture_status: object,
+    runs: int = 0,
+) -> bool:
+    if snapshot.format not in (CricketFormat.T20, CricketFormat.ODI):
+        return False
+    status_text = str(fixture_status or "").strip().lower()
+    if "innings break" in status_text:
+        return True
+    if wickets >= 10:
+        return True
+    if snapshot.innings_no == 2 and snapshot.target_runs is not None and runs >= snapshot.target_runs:
+        return True
+    if snapshot.scheduled_overs is None:
+        return False
+    return legal_balls >= snapshot.scheduled_overs * snapshot.balls_per_over
+
+
 def _t20_second_innings_prediction(
     snapshot: NormalizedLiveInningsSnapshot,
     base: dict[str, object],
@@ -325,6 +347,31 @@ def live_match_prediction(fixture_id: str) -> dict[str, object]:
             "identity_status": snapshot.provider_identity_status,
         },
     }
+
+    if _limited_overs_innings_complete(
+        snapshot,
+        wickets=wickets,
+        legal_balls=legal_balls,
+        fixture_status=fixture.get("status"),
+        runs=runs,
+    ):
+        if snapshot.innings_no == 1:
+            detail = (
+                f"Innings 1 is complete at {runs}/{wickets}. Waiting for innings 2 to begin; "
+                "the T20 chase model will activate after the first legal delivery for a standard target."
+            )
+            prediction_status = "innings_complete_waiting_for_next"
+        else:
+            detail = f"Innings {snapshot.innings_no} is complete at {runs}/{wickets}."
+            prediction_status = "innings_complete"
+        base.update(
+            {
+                "prediction_status": prediction_status,
+                "prediction": None,
+                "detail": detail,
+            }
+        )
+        return base
 
     if snapshot.format == CricketFormat.T20 and snapshot.innings_no == 2:
         return _t20_second_innings_prediction(snapshot, base)

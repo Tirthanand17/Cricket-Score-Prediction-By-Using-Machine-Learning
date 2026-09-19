@@ -82,6 +82,7 @@ mkdir -p "$LOG_ROOT"
 : >"$FRONTEND_LOG"
 BACKEND_PID=""
 FRONTEND_PID=""
+PROVIDER_DEGRADED=0
 
 cleanup() {
   [[ -n "$FRONTEND_PID" ]] && kill "$FRONTEND_PID" 2>/dev/null || true
@@ -142,19 +143,21 @@ print("Live provider: configured")
 print("T20 second-innings runtime: ready")
 PY
 
-if ! curl -fsS http://127.0.0.1:8000/v1/live-prediction/matches >"$RUNTIME_ROOT/live_matches.json"; then
-  echo "The live provider token is configured, but a real live-feed request failed." >&2
-  echo "Check the provider subscription/permissions and backend log." >&2
-  tail -40 "$BACKEND_LOG" >&2
-  exit 1
-fi
-"$PY" - "$RUNTIME_ROOT/live_matches.json" <<'PY'
+if curl -fsS http://127.0.0.1:8000/v1/live-prediction/matches >"$RUNTIME_ROOT/live_matches.json"; then
+  "$PY" - "$RUNTIME_ROOT/live_matches.json" <<'PY'
 import json, pathlib, sys
 payload = json.loads(pathlib.Path(sys.argv[1]).read_text())
 if not isinstance(payload.get("matches"), list):
     raise SystemExit(f"Unexpected live matches payload: {payload}")
 print(f"Live provider request: success ({payload.get('count', len(payload['matches']))} supported live matches)")
 PY
+else
+  PROVIDER_DEGRADED=1
+  echo "WARNING: live provider request failed at startup; dashboard will still start." >&2
+  echo "The frontend will keep retrying the live feed while model/runtime pages remain available." >&2
+  echo "Use scripts/diagnose_live_provider.py for sanitized provider diagnostics." >&2
+  tail -20 "$BACKEND_LOG" >&2 || true
+fi
 
 echo "Starting Next.js dashboard..."
 (
@@ -227,6 +230,9 @@ echo "=== LIVE PREDICTION DASHBOARD READY ==="
 echo "Dashboard: $DASHBOARD_URL"
 echo "API:       $API_URL"
 [[ -n "$FORWARDING_NOTE" ]] && echo "Forwarding: $FORWARDING_NOTE"
+if [[ "$PROVIDER_DEGRADED" -eq 1 ]]; then
+  echo "Live feed: DEGRADED at startup (frontend will retry automatically)"
+fi
 echo "Backend PID: $BACKEND_PID"
 echo "Frontend PID: $FRONTEND_PID"
 echo "Logs: $LOG_ROOT"

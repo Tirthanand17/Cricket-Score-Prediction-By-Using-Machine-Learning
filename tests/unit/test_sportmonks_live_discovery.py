@@ -4,7 +4,10 @@ from typing import Any
 
 import pytest
 
-from cricket_predictor.live_feed.sportmonks import SportmonksClient
+from cricket_predictor.live_feed.sportmonks import (
+    SportmonksClient,
+    SportmonksProviderError,
+)
 
 
 def _live_fixture(*, fixture_id: int = 1, type_: str | None = "T20I") -> dict[str, Any]:
@@ -64,6 +67,56 @@ def test_live_discovery_falls_back_to_daily_and_filters_not_started(
     assert [item["fixture_id"] for item in matches] == ["11"]
     assert client.last_live_diagnostics["raw_fixture_count"] == 2
     assert client.last_live_diagnostics["live_candidate_count"] == 1
+
+
+def test_live_discovery_falls_back_when_now_endpoint_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = SportmonksClient(token="test-token")
+    calls: list[str] = []
+
+    def fake_collection(path: str, *, include: str) -> tuple[list[dict[str, Any]], int]:
+        calls.append(path)
+        if path == "/livescores/now":
+            raise SportmonksProviderError("live provider returned HTTP 502")
+        return [_live_fixture(fixture_id=21)], 1
+
+    monkeypatch.setattr(client, "_get_collection", fake_collection)
+
+    matches = client.list_live_fixtures()
+
+    assert calls == ["/livescores/now", "/livescores"]
+    assert [item["fixture_id"] for item in matches] == ["21"]
+    assert client.last_live_diagnostics["reason"] == "ready"
+    assert client.last_live_diagnostics["path_errors"] == {
+        "/livescores/now": "live provider returned HTTP 502"
+    }
+
+
+def test_live_discovery_raises_only_after_all_endpoints_fail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = SportmonksClient(token="test-token")
+    calls: list[str] = []
+
+    def fake_collection(path: str, *, include: str) -> tuple[list[dict[str, Any]], int]:
+        calls.append(path)
+        raise SportmonksProviderError("live provider returned HTTP 502")
+
+    monkeypatch.setattr(client, "_get_collection", fake_collection)
+
+    with pytest.raises(
+        SportmonksProviderError,
+        match="live provider discovery failed for all endpoints",
+    ):
+        client.list_live_fixtures()
+
+    assert calls == ["/livescores/now", "/livescores"]
+    assert client.last_live_diagnostics["reason"] == "provider_request_failed"
+    assert set(client.last_live_diagnostics["path_errors"]) == {
+        "/livescores/now",
+        "/livescores",
+    }
 
 
 def test_live_discovery_accepts_league_code_when_fixture_type_missing(

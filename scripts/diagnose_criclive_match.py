@@ -8,7 +8,6 @@ import sys
 
 from cricket_predictor.live_feed.criclive import CricLiveClient, CricLiveProviderError
 
-
 _SENSITIVE_KEY_PARTS = ("api", "token", "authorization", "secret", "password")
 
 

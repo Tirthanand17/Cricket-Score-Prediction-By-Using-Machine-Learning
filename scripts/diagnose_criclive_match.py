@@ -5,12 +5,8 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import Any
 
-from cricket_predictor.live_feed.criclive import (
-    CricLiveClient,
-    CricLiveProviderError,
-)
+from cricket_predictor.live_feed.criclive import CricLiveClient, CricLiveProviderError
 
 
 _SENSITIVE_KEY_PARTS = ("api", "token", "authorization", "secret", "password")
@@ -57,7 +53,7 @@ def _safe_excerpt(value: object, *, depth: int = 0) -> object:
     return str(value)
 
 
-def _fixture_summary(fixture: dict[str, Any]) -> dict[str, object]:
+def _fixture_summary(fixture: dict[str, object]) -> dict[str, object]:
     safe_keys = (
         "id",
         "match_id",
@@ -79,7 +75,7 @@ def _fixture_summary(fixture: dict[str, Any]) -> dict[str, object]:
     return {key: fixture.get(key) for key in safe_keys if key in fixture}
 
 
-def _dict_data(payload: object) -> dict[str, Any]:
+def _dict_data(payload: object) -> dict[str, object]:
     if not isinstance(payload, dict):
         return {}
     data = payload.get("data")

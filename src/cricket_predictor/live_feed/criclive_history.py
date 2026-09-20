@@ -132,7 +132,12 @@ def normalized_recent_deliveries(
         seen.add(key)
         filtered.append(item)
 
-    filtered.sort(key=lambda item: (int(item.get("timestamp") or 0), str(item.get("ball_metric") or "")))
+    filtered.sort(
+        key=lambda item: (
+            int(item.get("timestamp") or 0),
+            str(item.get("ball_metric") or ""),
+        )
+    )
     deliveries: list[NormalizedLiveDelivery] = []
     for item in filtered:
         parsed = parse_commentary_delivery(item, sequence=len(deliveries) + 1)
@@ -141,7 +146,11 @@ def normalized_recent_deliveries(
     return deliveries
 
 
-def commentary_coverage(records: list[dict[str, Any]], *, innings_id: int | None = None) -> dict[str, object]:
+def commentary_coverage(
+    records: list[dict[str, Any]],
+    *,
+    innings_id: int | None = None,
+) -> dict[str, object]:
     deliveries = normalized_recent_deliveries(records, innings_id=innings_id)
     legal = sum(item.is_legal for item in deliveries)
     return {
@@ -156,7 +165,11 @@ class CricLiveCommentaryCache:
     """Persist commentary snapshots and avoid repeated provider calls after HTTP 429."""
 
     def __init__(self, root: str | Path | None = None) -> None:
-        configured = root or os.getenv("CRICLIVE_HISTORY_DIR") or "data/live_runtime/criclive_history"
+        configured = (
+            root
+            or os.getenv("CRICLIVE_HISTORY_DIR")
+            or "data/live_runtime/criclive_history"
+        )
         self.root = Path(configured)
         self.root.mkdir(parents=True, exist_ok=True)
         self.cooldown_seconds = max(
@@ -186,7 +199,8 @@ class CricLiveCommentaryCache:
     def _save(self, fixture_id: str, payload: dict[str, Any]) -> None:
         path = self._path(fixture_id)
         temp = path.with_suffix(".tmp")
-        temp.write_text(json.dumps(payload, indent=2, sort_keys=True, default=str), encoding="utf-8")
+        serialized = json.dumps(payload, indent=2, sort_keys=True, default=str)
+        temp.write_text(serialized, encoding="utf-8")
         temp.replace(path)
 
     def merge(self, fixture_id: str, incoming: list[dict[str, Any]]) -> dict[str, Any]:
@@ -232,7 +246,8 @@ class CricLiveCommentaryCache:
             payload = client.get_commentary(fixture_id)
         except CricLiveProviderError as exc:
             if getattr(exc, "status_code", None) == 429 or "HTTP 429" in str(exc):
-                state["blocked_until"] = (current + timedelta(seconds=self.cooldown_seconds)).isoformat()
+                blocked_until = current + timedelta(seconds=self.cooldown_seconds)
+                state["blocked_until"] = blocked_until.isoformat()
                 state["collection_status"] = "rate_limited"
                 state["last_error"] = "CricLive returned HTTP 429"
                 state["coverage"] = commentary_coverage(

@@ -1,8 +1,7 @@
 """CricLive API adapter used as a live-coverage fallback candidate.
 
-The adapter intentionally stops at live-fixture discovery until one real provider
-payload is verified. It does not fabricate delivery-level state for the prediction
-models.
+The adapter supports live-fixture discovery plus verified detail endpoints. Delivery
+normalization remains separate until a real commentary payload has been inspected.
 """
 
 from __future__ import annotations
@@ -48,13 +47,22 @@ def _data_list(payload: object) -> list[dict[str, Any]]:
 
 
 def _team_name(match: dict[str, Any], side: int) -> str:
-    keys = (f"team{side}", f"team_{side}", "home_team" if side == 1 else "away_team")
-    for key in keys:
+    direct_keys = (
+        f"team{side}",
+        f"team_{side}",
+        f"team{side}_name",
+        f"team_{side}_name",
+        f"team{side}Name",
+        "home_team" if side == 1 else "away_team",
+        "homeTeam" if side == 1 else "awayTeam",
+    )
+    for key in direct_keys:
         value = match.get(key)
         if isinstance(value, dict):
             text = str(
                 value.get("name")
                 or value.get("short_name")
+                or value.get("shortName")
                 or value.get("title")
                 or ""
             ).strip()
@@ -62,33 +70,69 @@ def _team_name(match: dict[str, Any], side: int) -> str:
             text = str(value or "").strip()
         if text:
             return text
+
     teams = match.get("teams")
     if isinstance(teams, list) and len(teams) >= side:
         value = teams[side - 1]
         if isinstance(value, dict):
-            return str(value.get("name") or value.get("short_name") or "Team").strip()
+            return str(
+                value.get("name")
+                or value.get("short_name")
+                or value.get("shortName")
+                or "Team"
+            ).strip()
         return str(value).strip()
     return f"Team {side}"
 
 
+def _status_text(match: dict[str, Any]) -> str:
+    return str(match.get("status") or match.get("match_status") or "").strip().lower()
+
+
 def _is_terminal(match: dict[str, Any]) -> bool:
-    status = str(match.get("status") or match.get("match_status") or "").strip().lower()
+    status = _status_text(match)
     if str(match.get("completed") or "").strip().lower() in {"true", "1", "yes"}:
         return True
     terminal_markers = (
         "won by",
+        " won",
         "completed",
         "result",
         "abandoned",
         "cancelled",
         "canceled",
         "no result",
+        "drawn",
     )
     return any(marker in status for marker in terminal_markers)
 
 
+def _is_live_candidate(match: dict[str, Any]) -> bool:
+    if _is_terminal(match):
+        return False
+    status = _status_text(match)
+    if not status:
+        return False
+    future_markers = ("preview", "scheduled", "not started", "upcoming", "starts at")
+    if any(marker in status for marker in future_markers):
+        return False
+    live_markers = (
+        "in progress",
+        "live",
+        "innings",
+        "break",
+        "lunch",
+        "tea",
+        "stumps",
+        "drinks",
+        "delayed",
+        "interrupted",
+    )
+    return any(marker in status for marker in live_markers)
+
+
 class CricLiveClient:
-    """Minimal CricLive client for live-match coverage diagnostics."""
+    """CricLive client for live-match coverage and detail diagnostics."""
 
     def __init__(self, *, api_key: str | None = None, base_url: str | None = None) -> None:
         self.api_key = (api_key or os.getenv("CRICLIVE_API_KEY") or "").strip()
@@ -107,6 +151,7 @@ class CricLiveClient:
             headers={
                 "Accept": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
+                "X-API-Key": self.api_key,
                 "User-Agent": "cricket-intelligence-live/1.0",
             },
         )
@@ -118,9 +163,12 @@ class CricLiveClient:
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             raise CricLiveProviderError("CricLive request failed") from exc
 
+    def _raw_live_matches(self) -> list[dict[str, Any]]:
+        return _data_list(self._request(self.live_path))
+
     def list_live_fixtures(self) -> list[dict[str, object]]:
-        raw = _data_list(self._request(self.live_path))
-        active = [item for item in raw if not _is_terminal(item)]
+        raw = self._raw_live_matches()
+        active = [item for item in raw if _is_live_candidate(item)]
         result: list[dict[str, object]] = []
         unsupported = 0
 
@@ -170,3 +218,24 @@ class CricLiveClient:
             "reason": "ready" if result else "provider_returned_no_supported_live_fixtures",
         }
         return result
+
+    def get_fixture(self, fixture_id: str) -> dict[str, Any]:
+        raw_id = fixture_id.removeprefix("criclive:")
+        for match in self._raw_live_matches():
+            candidate = str(
+                match.get("id")
+                or match.get("match_id")
+                or match.get("matchId")
+                or ""
+            ).strip()
+            if candidate == raw_id:
+                return match
+        raise CricLiveProviderError("CricLive fixture was not found")
+
+    def get_scorecard(self, fixture_id: str) -> object:
+        raw_id = fixture_id.removeprefix("criclive:")
+        return self._request(f"/api/v1/cricket/match/{raw_id}/scorecard")
+
+    def get_commentary(self, fixture_id: str) -> object:
+        raw_id = fixture_id.removeprefix("criclive:")
+        return self._request(f"/api/v1/cricket/match/{raw_id}/commentary")

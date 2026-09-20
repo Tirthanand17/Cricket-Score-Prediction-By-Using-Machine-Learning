@@ -58,13 +58,14 @@ def test_recent_deliveries_are_chronological_and_deduplicated() -> None:
     assert [item.sequence for item in deliveries] == [1, 2, 3]
 
 
-def test_coverage_requires_60_genuine_legal_deliveries() -> None:
+def test_coverage_requires_61_genuine_legal_endpoints() -> None:
     records = [
         _item(i, 10 + i / 10, "Bowler to Batter, 1 run, nudged")
-        for i in range(1, 61)
+        for i in range(1, 62)
     ]
     coverage = commentary_coverage(records, innings_id=1)
-    assert coverage["legal_deliveries"] == 60
+    assert coverage["legal_deliveries"] == 61
+    assert coverage["required_legal_deliveries"] == 61
     assert coverage["odi_recent_window_ready"] is True
 
 
@@ -76,10 +77,21 @@ class _FakeClient:
         self.calls += 1
         return {
             "data": {
+                "miniscore": {
+                    "innings_id": 1,
+                    "bat_team_score": 184,
+                    "bat_team_wickets": 3,
+                    "overs": 37.1,
+                },
+                "match_header": {
+                    "format": "ODI",
+                    "team1": {"id": 12, "name": "Zimbabwe"},
+                    "team2": {"id": 4, "name": "Australia"},
+                },
                 "commentary": [
                     _item(1, 1.1, "Bowler to Batter, no run, defended"),
                     _item(2, 1.2, "Bowler to Batter, 1 run, nudged"),
-                ]
+                ],
             }
         }
 
@@ -90,10 +102,10 @@ class _RateLimitedClient:
 
     def get_commentary(self, fixture_id: str) -> object:
         self.calls += 1
-        raise CricLiveProviderError("CricLive returned HTTP 429")
+        raise CricLiveProviderError("CricLive returned HTTP 429", status_code=429)
 
 
-def test_cache_merges_without_duplicate_records(tmp_path) -> None:
+def test_cache_merges_without_duplicate_records_and_persists_metadata(tmp_path) -> None:
     cache = CricLiveCommentaryCache(tmp_path)
     client = _FakeClient()
 
@@ -103,6 +115,8 @@ def test_cache_merges_without_duplicate_records(tmp_path) -> None:
     assert first["collection_status"] == "updated"
     assert second["collection_status"] == "updated"
     assert len(second["records"]) == 2
+    assert second["latest_miniscore"]["bat_team_score"] == 184
+    assert second["latest_match_header"]["format"] == "ODI"
     assert client.calls == 2
 
 

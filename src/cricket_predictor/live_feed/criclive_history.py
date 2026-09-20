@@ -178,6 +178,10 @@ class CricLiveCommentaryCache:
             60,
             int(os.getenv("CRICLIVE_429_COOLDOWN_SECONDS", "21600")),
         )
+        self.min_poll_seconds = max(
+            30,
+            int(os.getenv("CRICLIVE_COMMENTARY_POLL_SECONDS", "300")),
+        )
 
     def _path(self, fixture_id: str) -> Path:
         safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", fixture_id.removeprefix("criclive:"))
@@ -205,6 +209,18 @@ class CricLiveCommentaryCache:
         temp.write_text(serialized, encoding="utf-8")
         temp.replace(path)
 
+    @staticmethod
+    def _parse_time(value: object) -> datetime | None:
+        if not isinstance(value, str) or not value:
+            return None
+        try:
+            parsed = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=UTC)
+        return parsed
+
     def merge(self, fixture_id: str, incoming: list[dict[str, Any]]) -> dict[str, Any]:
         state = self.load(fixture_id)
         existing = [item for item in state.get("records", []) if isinstance(item, dict)]
@@ -229,20 +245,26 @@ class CricLiveCommentaryCache:
     ) -> dict[str, Any]:
         current = now or datetime.now(UTC)
         state = self.load(fixture_id)
-        blocked = state.get("blocked_until")
-        if isinstance(blocked, str) and blocked:
-            try:
-                blocked_at = datetime.fromisoformat(blocked)
-            except ValueError:
-                blocked_at = current
-            if blocked_at.tzinfo is None:
-                blocked_at = blocked_at.replace(tzinfo=UTC)
-            if current < blocked_at:
-                state["collection_status"] = "cooldown"
-                state["coverage"] = commentary_coverage(
-                    [item for item in state.get("records", []) if isinstance(item, dict)]
-                )
-                return state
+        blocked_at = self._parse_time(state.get("blocked_until"))
+        if blocked_at is not None and current < blocked_at:
+            state["collection_status"] = "cooldown"
+            state["coverage"] = commentary_coverage(
+                [item for item in state.get("records", []) if isinstance(item, dict)]
+            )
+            return state
+
+        last_capture = self._parse_time(state.get("last_provider_capture_at"))
+        if last_capture is not None and current - last_capture < timedelta(
+            seconds=self.min_poll_seconds
+        ):
+            state["collection_status"] = "cached"
+            miniscore = state.get("latest_miniscore")
+            innings_id = miniscore.get("innings_id") if isinstance(miniscore, dict) else None
+            state["coverage"] = commentary_coverage(
+                [item for item in state.get("records", []) if isinstance(item, dict)],
+                innings_id=innings_id if isinstance(innings_id, int) else None,
+            )
+            return state
 
         try:
             payload = client.get_commentary(fixture_id)

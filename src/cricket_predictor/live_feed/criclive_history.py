@@ -27,13 +27,15 @@ def _clean_text(value: object) -> str:
     return html.unescape(_TAG_RE.sub("", str(value or ""))).strip()
 
 
-def _commentary_items(payload: object) -> list[dict[str, Any]]:
+def _commentary_data(payload: object) -> dict[str, Any]:
     if not isinstance(payload, dict):
-        return []
+        return {}
     data = payload.get("data")
-    if not isinstance(data, dict):
-        return []
-    items = data.get("commentary")
+    return data if isinstance(data, dict) else {}
+
+
+def _commentary_items(payload: object) -> list[dict[str, Any]]:
+    items = _commentary_data(payload).get("commentary")
     if not isinstance(items, list):
         return []
     return [item for item in items if isinstance(item, dict)]
@@ -156,8 +158,8 @@ def commentary_coverage(
     return {
         "parsed_deliveries": len(deliveries),
         "legal_deliveries": legal,
-        "required_legal_deliveries": 60,
-        "odi_recent_window_ready": legal >= 60,
+        "required_legal_deliveries": 61,
+        "odi_recent_window_ready": legal >= 61,
     }
 
 
@@ -245,7 +247,7 @@ class CricLiveCommentaryCache:
         try:
             payload = client.get_commentary(fixture_id)
         except CricLiveProviderError as exc:
-            if getattr(exc, "status_code", None) == 429 or "HTTP 429" in str(exc):
+            if exc.status_code == 429 or "HTTP 429" in str(exc):
                 blocked_until = current + timedelta(seconds=self.cooldown_seconds)
                 state["blocked_until"] = blocked_until.isoformat()
                 state["collection_status"] = "rate_limited"
@@ -258,11 +260,21 @@ class CricLiveCommentaryCache:
             raise
 
         incoming = _commentary_items(payload)
+        data = _commentary_data(payload)
         state = self.merge(fixture_id, incoming)
+        miniscore = data.get("miniscore")
+        match_header = data.get("match_header")
+        if isinstance(miniscore, dict):
+            state["latest_miniscore"] = miniscore
+        if isinstance(match_header, dict):
+            state["latest_match_header"] = match_header
+        state["last_provider_capture_at"] = current.isoformat()
         state["collection_status"] = "updated"
         state["last_batch_count"] = len(incoming)
+        innings_id = miniscore.get("innings_id") if isinstance(miniscore, dict) else None
         state["coverage"] = commentary_coverage(
-            [item for item in state.get("records", []) if isinstance(item, dict)]
+            [item for item in state.get("records", []) if isinstance(item, dict)],
+            innings_id=innings_id if isinstance(innings_id, int) else None,
         )
         self._save(fixture_id, state)
         return state

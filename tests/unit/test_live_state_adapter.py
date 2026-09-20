@@ -154,6 +154,73 @@ def test_odi_adapter_derives_long_windows_and_names() -> None:
     assert default_checkpoint_label(snapshot) == "after_10_overs"
 
 
+def test_odi_recent_window_uses_authoritative_current_totals() -> None:
+    deliveries = _deliveries(61)
+    snapshot = NormalizedLiveInningsSnapshot(
+        provider="criclive",
+        provider_fixture_id="152753",
+        format=CricketFormat.ODI,
+        match_date="2026-09-20",
+        batting_team="Zimbabwe",
+        bowling_team="Australia",
+        deliveries=deliveries,
+        current_runs=184,
+        current_wickets=3,
+        current_legal_balls=223,
+        batter_name="Sikandar Raza",
+        non_striker_name="Craig Ervine",
+        bowler_name="Spencer Johnson",
+        provider_identity_status="name_resolved",
+    )
+
+    request = build_unified_prediction_request(snapshot)
+    state = request.state
+    cumulative: list[int] = []
+    total = 0
+    for delivery in deliveries:
+        total += delivery.runs_total
+        if delivery.is_legal:
+            cumulative.append(total)
+
+    assert state["runs"] == 184
+    assert state["wickets"] == 3
+    assert state["legal_balls"] == 223
+    assert state["runs_last_60"] == cumulative[-1] - cumulative[-61]
+    assert default_checkpoint_label(snapshot) == "after_223_legal_balls"
+
+
+def test_odi_recent_window_rejects_insufficient_truncated_history() -> None:
+    snapshot = NormalizedLiveInningsSnapshot(
+        provider="criclive",
+        provider_fixture_id="152753",
+        format=CricketFormat.ODI,
+        match_date="2026-09-20",
+        batting_team="Zimbabwe",
+        bowling_team="Australia",
+        deliveries=_deliveries(20),
+        current_runs=184,
+        current_wickets=3,
+        current_legal_balls=223,
+    )
+
+    with pytest.raises(ValueError, match="warming up"):
+        build_unified_prediction_request(snapshot)
+
+
+def test_snapshot_requires_complete_authoritative_state() -> None:
+    with pytest.raises(ValueError, match="must be supplied together"):
+        NormalizedLiveInningsSnapshot(
+            provider="criclive",
+            provider_fixture_id="fixture-incomplete",
+            format=CricketFormat.ODI,
+            match_date="2026-09-20",
+            batting_team="A",
+            bowling_team="B",
+            deliveries=_deliveries(10),
+            current_runs=50,
+        )
+
+
 def test_test_adapter_requires_validated_checkpoint_when_schema_is_applied() -> None:
     snapshot = NormalizedLiveInningsSnapshot(
         provider="official-feed",

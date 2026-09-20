@@ -37,6 +37,9 @@ class NormalizedLiveInningsSnapshot(BaseModel):
     scheduled_overs: int | None = Field(default=None, ge=1, le=50)
     balls_per_over: int = Field(default=6, ge=1, le=12)
     deliveries: list[NormalizedLiveDelivery] = Field(min_length=1)
+    current_runs: int | None = Field(default=None, ge=0)
+    current_wickets: int | None = Field(default=None, ge=0, le=10)
+    current_legal_balls: int | None = Field(default=None, ge=1)
     target_runs: int | None = Field(default=None, ge=1)
     revised_target: bool = False
     batter_id: str | None = Field(default=None, min_length=1, max_length=100)
@@ -61,6 +64,36 @@ class NormalizedLiveInningsSnapshot(BaseModel):
                 "live snapshots must end immediately after a legal delivery so the "
                 "state matches historical feature checkpoints"
             )
+
+        authoritative = (
+            self.current_runs,
+            self.current_wickets,
+            self.current_legal_balls,
+        )
+        if any(value is not None for value in authoritative) and not all(
+            value is not None for value in authoritative
+        ):
+            raise ValueError(
+                "current_runs, current_wickets, and current_legal_balls must be supplied together"
+            )
+        if self.current_legal_balls is not None:
+            parsed_runs = sum(item.runs_total for item in self.deliveries)
+            parsed_wickets = sum(item.wickets for item in self.deliveries)
+            parsed_legal_balls = sum(item.is_legal for item in self.deliveries)
+            if self.current_legal_balls < parsed_legal_balls:
+                raise ValueError("current_legal_balls cannot be below parsed live history")
+            if self.current_runs is not None and self.current_runs < parsed_runs:
+                raise ValueError("current_runs cannot be below parsed live history")
+            if self.current_wickets is not None and self.current_wickets < parsed_wickets:
+                raise ValueError("current_wickets cannot be below parsed live history")
+            if self.current_legal_balls == parsed_legal_balls and (
+                self.current_runs != parsed_runs or self.current_wickets != parsed_wickets
+            ):
+                raise ValueError(
+                    "authoritative totals must match parsed history when the "
+                    "legal-ball counts match"
+                )
+
         if self.format == CricketFormat.T20 and self.scheduled_overs is None:
             self.scheduled_overs = 20
         if self.format == CricketFormat.ODI and self.scheduled_overs is None:
@@ -119,6 +152,46 @@ def _rate(legal: list[NormalizedLiveDelivery], window: int, *, kind: str) -> flo
     return hits / len(selected)
 
 
+def _is_recent_only_history(
+    snapshot: NormalizedLiveInningsSnapshot,
+    legal: list[NormalizedLiveDelivery],
+) -> bool:
+    return (
+        snapshot.current_legal_balls is not None
+        and snapshot.current_legal_balls > len(legal)
+    )
+
+
+def _require_recent_window(
+    snapshot: NormalizedLiveInningsSnapshot,
+    legal: list[NormalizedLiveDelivery],
+    *,
+    window: int,
+) -> None:
+    if not _is_recent_only_history(snapshot, legal):
+        return
+    minimum = window + 1
+    if len(legal) < minimum:
+        raise ValueError(
+            "recent live history is warming up: "
+            f"need at least {minimum} parsed legal deliveries to calculate an exact "
+            f"{window}-ball rolling window; have {len(legal)}"
+        )
+
+
+def _current_state(
+    snapshot: NormalizedLiveInningsSnapshot,
+    run_endpoints: list[int],
+    wicket_endpoints: list[int],
+    legal: list[NormalizedLiveDelivery],
+) -> tuple[int, int, int]:
+    if snapshot.current_legal_balls is None:
+        return run_endpoints[-1], wicket_endpoints[-1], len(legal)
+    if snapshot.current_runs is None or snapshot.current_wickets is None:
+        raise ValueError("authoritative live state is incomplete")
+    return snapshot.current_runs, snapshot.current_wickets, snapshot.current_legal_balls
+
+
 def build_t20_chase_prediction_request(
     snapshot: NormalizedLiveInningsSnapshot,
 ) -> T20ChasePredictionRequest:
@@ -135,11 +208,18 @@ def build_t20_chase_prediction_request(
         raise ValueError("live prediction requires at least one legal delivery")
     if snapshot.scheduled_overs is None:
         raise ValueError("T20 chase scheduled overs are unavailable")
+    _require_recent_window(snapshot, legal, window=18)
+    current_runs, current_wickets, legal_balls = _current_state(
+        snapshot,
+        run_endpoints,
+        wicket_endpoints,
+        legal,
+    )
 
     return T20ChasePredictionRequest(
-        runs=run_endpoints[-1],
-        wickets=wicket_endpoints[-1],
-        legal_balls=len(legal),
+        runs=current_runs,
+        wickets=current_wickets,
+        legal_balls=legal_balls,
         scheduled_overs=snapshot.scheduled_overs,
         balls_per_over=snapshot.balls_per_over,
         batting_team=snapshot.batting_team,
@@ -168,9 +248,17 @@ def build_unified_prediction_request(
     if not legal:
         raise ValueError("live prediction requires at least one legal delivery")
 
-    current_runs = run_endpoints[-1]
-    current_wickets = wicket_endpoints[-1]
-    legal_balls = len(legal)
+    if snapshot.format == CricketFormat.T20:
+        _require_recent_window(snapshot, legal, window=18)
+    else:
+        _require_recent_window(snapshot, legal, window=60)
+
+    current_runs, current_wickets, legal_balls = _current_state(
+        snapshot,
+        run_endpoints,
+        wicket_endpoints,
+        legal,
+    )
     common: dict[str, object] = {
         "runs": current_runs,
         "wickets": current_wickets,
@@ -231,7 +319,9 @@ def build_unified_prediction_request(
 
 
 def default_checkpoint_label(snapshot: NormalizedLiveInningsSnapshot) -> str:
-    legal_balls = sum(delivery.is_legal for delivery in snapshot.deliveries)
+    legal_balls = snapshot.current_legal_balls or sum(
+        delivery.is_legal for delivery in snapshot.deliveries
+    )
     prefix = "" if snapshot.innings_no == 1 else f"innings_{snapshot.innings_no}_"
     if legal_balls % snapshot.balls_per_over == 0:
         overs = legal_balls // snapshot.balls_per_over

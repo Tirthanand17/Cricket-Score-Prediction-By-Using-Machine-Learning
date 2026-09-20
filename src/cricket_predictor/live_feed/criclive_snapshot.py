@@ -57,7 +57,7 @@ def _legal_balls_from_overs(value: object, *, balls_per_over: int = 6) -> int:
         )
     completed_overs = int(match.group(1))
     ball_in_over = int(match.group(2))
-    if ball_in_over < 0 or ball_in_over >= balls_per_over:
+    if ball_in_over < 0 or ball_in_over > balls_per_over:
         raise CricLiveSnapshotNotReady(
             "invalid_provider_state",
             "CricLive overs value contains an invalid legal-ball position",
@@ -227,6 +227,12 @@ def build_criclive_odi_snapshot(
 
     baseline_event = latest_legal[baseline_index]
     current_event = latest_legal[current_legal_balls]
+    if any(event.timestamp > current_event.timestamp for event in events):
+        raise CricLiveSnapshotNotReady(
+            "not_legal_endpoint",
+            "latest CricLive scoring event is not the cached legal-ball endpoint",
+        )
+
     recent_events: list[_ParsedEvent] = []
     for event in events:
         if event.timestamp < baseline_event.timestamp or event.timestamp > current_event.timestamp:

@@ -72,16 +72,37 @@ build_dataset() {
 
   rm -rf "$processed"
   local snapshot_id="live-$(date -u +%Y%m%dT%H%M%SZ)-$dataset"
-  "$PY" "$REPO_ROOT/scripts/download_cricsheet.py" \
+  local snapshot_dir="$RAW_ROOT/$dataset/$snapshot_id"
+  local extracted="$snapshot_dir/extracted"
+
+  if ! "$PY" "$REPO_ROOT/scripts/download_cricsheet.py" \
     --dataset "$dataset" \
     --output-root "$RAW_ROOT" \
     --snapshot-id "$snapshot_id" \
-    --extract >&2
-  local extracted="$RAW_ROOT/$dataset/$snapshot_id/extracted"
-  "$PY" "$REPO_ROOT/scripts/build_dataset.py" \
+    --extract >&2; then
+    echo "Cricsheet download/extraction failed; removing partial snapshot: $snapshot_dir" >&2
+    rm -rf "$snapshot_dir"
+    return 1
+  fi
+
+  if ! "$PY" "$REPO_ROOT/scripts/build_dataset.py" \
     --extracted-dir "$extracted" \
     --output-dir "$processed" \
-    --match-types "$@" >&2
+    --match-types "$@" >&2; then
+    echo "Dataset normalization failed; removing partial normalized data: $processed" >&2
+    rm -rf "$processed"
+    if [[ "${KEEP_FAILED_RAW_SNAPSHOT:-0}" != "1" ]]; then
+      echo "Removing failed raw snapshot: $snapshot_dir" >&2
+      rm -rf "$snapshot_dir"
+    fi
+    return 1
+  fi
+
+  if [[ "${KEEP_RAW_EXTRACTED:-0}" != "1" ]]; then
+    echo "Cleaning extracted raw files after successful normalization: $extracted" >&2
+    rm -rf "$extracted"
+  fi
+
   printf '%s\n' "$processed"
 }
 

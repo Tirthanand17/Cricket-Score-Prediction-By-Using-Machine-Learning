@@ -7,7 +7,10 @@ import json
 import sys
 from typing import Any
 
-from cricket_predictor.live_feed.criclive import CricLiveClient, CricLiveProviderError
+from cricket_predictor.live_feed.criclive import (
+    CricLiveClient,
+    CricLiveProviderError,
+)
 
 
 _SENSITIVE_KEY_PARTS = ("api", "token", "authorization", "secret", "password")

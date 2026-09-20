@@ -90,7 +90,8 @@ class NormalizedLiveInningsSnapshot(BaseModel):
                 self.current_runs != parsed_runs or self.current_wickets != parsed_wickets
             ):
                 raise ValueError(
-                    "authoritative totals must match parsed history when the legal-ball counts match"
+                    "authoritative totals must match parsed history when the "
+                    "legal-ball counts match"
                 )
 
         if self.format == CricketFormat.T20 and self.scheduled_overs is None:

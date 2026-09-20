@@ -18,6 +18,10 @@ from cricket_predictor.domain.formats import CricketFormat
 class CricLiveProviderError(RuntimeError):
     """CricLive could not return usable data."""
 
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
 
 def _format(value: object) -> CricketFormat | None:
     text = str(value or "").strip().lower().replace("-", "").replace("_", "")
@@ -159,7 +163,10 @@ class CricLiveClient:
             with urllib.request.urlopen(request, timeout=30) as response:
                 return json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
-            raise CricLiveProviderError(f"CricLive returned HTTP {exc.code}") from exc
+            raise CricLiveProviderError(
+                f"CricLive returned HTTP {exc.code}",
+                status_code=exc.code,
+            ) from exc
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             raise CricLiveProviderError("CricLive request failed") from exc
 

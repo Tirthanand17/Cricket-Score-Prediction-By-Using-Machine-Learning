@@ -4,6 +4,10 @@ from cricket_predictor.live_feed.cricketdata import (
     CricketDataClient,
     CricketDataProviderError,
 )
+from cricket_predictor.live_feed.criclive import (
+    CricLiveClient,
+    CricLiveProviderError,
+)
 from cricket_predictor.live_feed.sportmonks import (
     SportmonksClient,
     SportmonksProviderError,
@@ -12,6 +16,8 @@ from cricket_predictor.live_feed.sportmonks import (
 __all__ = [
     "CricketDataClient",
     "CricketDataProviderError",
+    "CricLiveClient",
+    "CricLiveProviderError",
     "SportmonksClient",
     "SportmonksProviderError",
 ]

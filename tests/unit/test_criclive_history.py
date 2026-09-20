@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from cricket_predictor.live_feed.criclive import CricLiveProviderError
 from cricket_predictor.live_feed.criclive_history import (
@@ -105,18 +105,36 @@ class _RateLimitedClient:
         raise CricLiveProviderError("CricLive returned HTTP 429", status_code=429)
 
 
-def test_cache_merges_without_duplicate_records_and_persists_metadata(tmp_path) -> None:
+def test_cache_throttles_repeat_collection_and_persists_metadata(tmp_path) -> None:
     cache = CricLiveCommentaryCache(tmp_path)
     client = _FakeClient()
+    now = datetime(2026, 9, 20, 10, 0, tzinfo=UTC)
 
-    first = cache.collect(client, "criclive:152753")
-    second = cache.collect(client, "criclive:152753")
+    first = cache.collect(client, "criclive:152753", now=now)
+    second = cache.collect(client, "criclive:152753", now=now + timedelta(seconds=30))
 
     assert first["collection_status"] == "updated"
-    assert second["collection_status"] == "updated"
+    assert second["collection_status"] == "cached"
     assert len(second["records"]) == 2
     assert second["latest_miniscore"]["bat_team_score"] == 184
     assert second["latest_match_header"]["format"] == "ODI"
+    assert client.calls == 1
+
+
+def test_cache_collects_again_after_poll_interval(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("CRICLIVE_COMMENTARY_POLL_SECONDS", "300")
+    cache = CricLiveCommentaryCache(tmp_path)
+    client = _FakeClient()
+    now = datetime(2026, 9, 20, 10, 0, tzinfo=UTC)
+
+    cache.collect(client, "criclive:152753", now=now)
+    state = cache.collect(
+        client,
+        "criclive:152753",
+        now=now + timedelta(seconds=301),
+    )
+
+    assert state["collection_status"] == "updated"
     assert client.calls == 2
 
 

@@ -1,5 +1,7 @@
 # Cricket Score Prediction using Machine Learning
 
+[![Tests](https://github.com/Tirthanand17/Cricket-Score-Prediction-By-Using-Machine-Learning/actions/workflows/test.yml/badge.svg)](https://github.com/Tirthanand17/Cricket-Score-Prediction-By-Using-Machine-Learning/actions/workflows/test.yml)
+
 A complete cricket innings-total forecasting platform for **T20, ODI and Test cricket**, built as an academic machine-learning project with reproducible research, leakage-safe evaluation, a FastAPI backend and a Next.js frontend.
 
 > **Purpose:** cricket analytics, machine-learning research and education. This repository is not a betting or gambling system.
@@ -17,7 +19,7 @@ The original notebook and presentation are preserved as the early prototype. The
 - runtime-readiness reporting
 - Next.js runtime, historical-accuracy, prospective-live-evidence, competition and prediction pages
 - automated Python and frontend CI
-- checksum-verifiable production artifacts stored with the private repository
+- checksum-verifiable production artifacts distributed through the project release workflow
 - a development-only next-generation ODI benchmark
 - one-command Windows preparation and live-demo launch scripts
 - one-command temporary HTTPS competition tunnel backed by the real local models
@@ -171,7 +173,7 @@ Useful pages:
 
 ## One-command Windows competition demo
 
-Because the GitHub repository and artifact release are private, authenticate GitHub CLI once on a fresh machine:
+On a fresh machine, GitHub CLI can be used to retrieve and verify the project release artifacts:
 
 ```powershell
 gh auth login
@@ -205,7 +207,7 @@ The verified educational release is tagged:
 
 `production-artifacts-2026-09-14-v1`
 
-The repository is now private, so release access follows repository permissions. `scripts/prepare_college_demo.ps1` uses an authenticated GitHub CLI session for private release downloads and never stores a GitHub token in the repository.
+The repository source is public. Large verified model artifacts are distributed separately through the project release workflow rather than committed to Git; `scripts/prepare_college_demo.ps1` retrieves and verifies those artifacts without storing a GitHub token in the repository.
 
 T20 is transported as three release parts because the exact source Actions artifact is about 4.69 GB. ODI and Test fit in one part each. Use [`docs/DURABLE_PRODUCTION_ARTIFACTS.md`](docs/DURABLE_PRODUCTION_ARTIFACTS.md) and `scripts/durable_artifact_parts.py` to verify and reconstruct the exact original ZIP bytes.
 
@@ -223,7 +225,7 @@ Use [`docs/COLLEGE_PRESENTATION_GUIDE.md`](docs/COLLEGE_PRESENTATION_GUIDE.md) f
 
 Use [`docs/COLLEGE_LIVE_DEMO.md`](docs/COLLEGE_LIVE_DEMO.md) for the local end-to-end classroom run.
 
-Use [`docs/COMPETITION_TUNNEL.md`](docs/COMPETITION_TUNNEL.md) for the recommended private-repo competition mode with a temporary HTTPS URL.
+Use [`docs/COMPETITION_TUNNEL.md`](docs/COMPETITION_TUNNEL.md) for the recommended competition demo mode with a temporary HTTPS URL.
 
 Use [`docs/PROSPECTIVE_LIVE_EVALUATION.md`](docs/PROSPECTIVE_LIVE_EVALUATION.md) to explain how future real-match accuracy is proven without data leakage.
 

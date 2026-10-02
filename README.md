@@ -6,6 +6,19 @@ A complete cricket innings-total forecasting platform for **T20, ODI and Test cr
 
 > **Purpose:** cricket analytics, machine-learning research and education. This repository is not a betting or gambling system.
 
+
+## Recruiter Snapshot
+
+| Area | Evidence |
+|---|---|
+| **Machine learning** | Separate T20, ODI, and Test forecasting pipelines with chronological leakage-safe evaluation |
+| **Validated T20 holdout** | MAE **16.74 runs**, RMSE 24.03, R² 0.742 |
+| **Late-innings T20 checkpoint** | MAE **5.75 runs** after 18 overs across 1,067 matches |
+| **Serving** | FastAPI unified prediction API + Next.js frontend |
+| **Research discipline** | Frozen holdouts, uncertainty intervals, artifact checksums, prospective unseen-match journal |
+| **Engineering quality** | Automated tests/CI, runtime readiness checks, reproducible scripts and documentation |
+
+
 ## Project status
 
 The original notebook and presentation are preserved as the early prototype. The repository now contains the completed three-format system:

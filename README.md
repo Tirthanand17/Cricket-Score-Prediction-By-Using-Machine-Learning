@@ -19,6 +19,31 @@ A complete cricket innings-total forecasting platform for **T20, ODI and Test cr
 | **Engineering quality** | Automated tests/CI, runtime readiness checks, reproducible scripts and documentation |
 
 
+## Try a prediction locally
+
+Use Python 3.12, Node.js 24 and curl. Allow about 15 GB of free space during setup. The first run downloads about 5.45 GB of models plus match data, verifies the release checksums and builds player history. Rerun the command to resume an interrupted model download. Keep the API terminal open.
+
+**Windows** users can use the [PowerShell setup](#windows-demo-with-automatic-setup) below. On Linux or macOS, start in the repository root.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[api]"
+python -m scripts.local_demo
+```
+
+In a second terminal from the same folder, start the dashboard.
+
+```bash
+cd frontend
+npm ci
+NEXT_PUBLIC_API_URL=http://127.0.0.1:8000 npm run dev -- --hostname 127.0.0.1
+```
+
+Open [the prediction form](http://127.0.0.1:3000/predict/manual). Select T20, ODI or Test, choose **Load sample innings**, then **Predict innings total**. The sample uses fictional teams. Each prediction comes from the selected trained model.
+
+Check [model readiness](http://127.0.0.1:8000/v1/runtime/readiness) for all three formats. To verify them from a terminal, run `python scripts/college_demo_smoke.py` from the project root. Live match feeds require separate configuration. A bare API launch without the model paths only starts the web service.
+
 ## Project status
 
 The original notebook and presentation are preserved as the early prototype. The repository now contains the completed three-format system:
@@ -169,7 +194,7 @@ Check `http://127.0.0.1:8000/v1/runtime/readiness` before making predictions.
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -184,15 +209,9 @@ Useful pages:
 - `/runtime` — three-format model readiness
 - `/predict` — unified prediction interface
 
-## One-command Windows competition demo
+## Windows demo with automatic setup
 
-On a fresh machine, GitHub CLI can be used to retrieve and verify the project release artifacts:
-
-```powershell
-gh auth login
-```
-
-Prepare the exact artifacts and contexts once before presentation day:
+No GitHub login or live score provider is required. Prepare the public models once from the repository root.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\prepare_college_demo.ps1

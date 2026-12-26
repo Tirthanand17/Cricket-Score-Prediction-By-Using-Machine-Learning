@@ -1,0 +1,17 @@
+{
+  "logical_name": "test-actions-artifact.zip",
+  "part_count": 1,
+  "part_size_limit_bytes": 1900000000,
+  "parts": [
+    {
+      "filename": "test-actions-artifact.zip.part-0001",
+      "index": 1,
+      "sha256": "218fae71ea83d9ca0300fc659854b0e097da17515608ae0a917540afbc37f201",
+      "size_bytes": 39746036
+    }
+  ],
+  "protocol": "durable-release-parts-v1",
+  "source_filename": "test.zip",
+  "source_sha256": "218fae71ea83d9ca0300fc659854b0e097da17515608ae0a917540afbc37f201",
+  "source_size_bytes": 39746036
+}

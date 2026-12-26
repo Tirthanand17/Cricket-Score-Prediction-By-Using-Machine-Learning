@@ -5,6 +5,7 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .venv/
+*.egg-info/
 venv/
 
 # Environment
@@ -33,6 +34,7 @@ venv/
 
 # Frontend
 node_modules/
+*.tsbuildinfo
 .next/
 dist/
 

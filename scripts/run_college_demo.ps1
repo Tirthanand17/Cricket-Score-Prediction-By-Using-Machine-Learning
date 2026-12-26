@@ -57,21 +57,28 @@ Write-Host "Waiting for API readiness..." -ForegroundColor Yellow
 $apiReady = $false
 for ($i = 0; $i -lt 90; $i++) {
     try {
-        $response = Invoke-RestMethod -Uri "http://127.0.0.1:8000/v1/runtime/readiness" -TimeoutSec 5
-        if ($response) {
+        $response = Invoke-RestMethod -Uri "http://127.0.0.1:8000/health" -TimeoutSec 5
+        if ($response.status -eq "ok") {
             $apiReady = $true
             break
         }
     }
     catch {
-        Start-Sleep -Seconds 2
+        Write-Verbose "Waiting for the API to start."
     }
+    Start-Sleep -Seconds 2
 }
 if (-not $apiReady) {
-    throw "FastAPI did not become ready. Check the backend PowerShell window for the error."
+    throw "FastAPI did not start. Check the backend PowerShell window."
 }
 
-Write-Host "Backend is responding." -ForegroundColor Green
+# A cold load verifies several GB. Polling it repeatedly can load multiple models at once.
+Write-Host "Checking all three models. The first load can take several minutes."
+$runtime = Invoke-RestMethod -Uri "http://127.0.0.1:8000/v1/runtime/readiness" -TimeoutSec 300
+if (-not $runtime.all_formats_ready) {
+    $missing = $runtime.formats | Where-Object { -not $_.ready } | ForEach-Object { "$($_.format) ($($_.reason))" }
+    throw "Models unavailable: $($missing -join ', '). Run scripts\prepare_college_demo.ps1 again."
+}
 
 if (-not $SkipSmoke) {
     Write-Host "Running real three-format API smoke predictions..." -ForegroundColor Yellow
@@ -92,7 +99,7 @@ else {
 $frontendCommand = @"
 Set-Location '$($frontendDir.Replace("'", "''"))'
 $apiEnvironment
-npm run dev
+npm.cmd run dev -- --hostname 127.0.0.1 --port 3000
 "@
 $frontend = Start-Process -FilePath "powershell.exe" -ArgumentList @(
     "-NoExit",
@@ -137,7 +144,7 @@ Write-Host "1. Competition dashboard: http://127.0.0.1:3000/competition"
 Write-Host "2. Historical evidence:   http://127.0.0.1:3000/accuracy"
 Write-Host "3. Prospective evidence:  http://127.0.0.1:3000/live-evaluation"
 Write-Host "4. Runtime readiness:     http://127.0.0.1:3000/runtime"
-Write-Host "5. Live prediction:       http://127.0.0.1:3000/predict"
+Write-Host "5. Sample prediction:     http://127.0.0.1:3000/predict/manual"
 Write-Host "6. API readiness:         http://127.0.0.1:8000/v1/runtime/readiness"
 Write-Host ""
 Write-Host "Live evidence DB: $env:LIVE_EVALUATION_DB_PATH"

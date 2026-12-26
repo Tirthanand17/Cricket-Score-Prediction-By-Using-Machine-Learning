@@ -1,0 +1,17 @@
+{
+  "logical_name": "odi-actions-artifact.zip",
+  "part_count": 1,
+  "part_size_limit_bytes": 1900000000,
+  "parts": [
+    {
+      "filename": "odi-actions-artifact.zip.part-0001",
+      "index": 1,
+      "sha256": "19dab49407b149a3342d8b0e4376dd45f15ec32715521786b54d69599a1bf667",
+      "size_bytes": 723407686
+    }
+  ],
+  "protocol": "durable-release-parts-v1",
+  "source_filename": "odi.zip",
+  "source_sha256": "19dab49407b149a3342d8b0e4376dd45f15ec32715521786b54d69599a1bf667",
+  "source_size_bytes": 723407686
+}

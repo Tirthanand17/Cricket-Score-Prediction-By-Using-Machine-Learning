@@ -97,6 +97,28 @@ const initialState: FormState = {
   bowlerName: "",
 };
 
+// Synthetic inputs from scripts/college_demo_smoke.py. Outputs always come from the API.
+const examples: Record<CricketFormat, Partial<FormState>> = {
+  T20: {
+    runs: "158", wickets: "5", legalBalls: "108", scheduledOvers: "20",
+    runsLast6: "10", runsLast12: "20", runsLast18: "31", wicketsLast12: "1",
+    dotRateLast12: "0.33", boundaryRateLast12: "0.17",
+    batterId: "college-demo-batter", nonStrikerId: "college-demo-nonstriker",
+    bowlerId: "college-demo-bowler",
+  },
+  ODI: {
+    runs: "252", wickets: "6", legalBalls: "270", scheduledOvers: "50",
+    runsLast12: "14", runsLast30: "34", runsLast60: "68", wicketsLast30: "1",
+    dotRateLast30: "0.33", boundaryRateLast30: "0.13",
+    batterName: "Demo Batter", nonStrikerName: "Demo Non-Striker", bowlerName: "Demo Bowler",
+  },
+  TEST: {
+    runs: "330", wickets: "7", legalBalls: "600",
+    runsLast12: "8", runsLast30: "20", runsLast60: "40",
+    wicketsLast30: "1", wicketsLast60: "2", dotRateLast30: "0.50", boundaryRateLast30: "0.10",
+  },
+};
+
 const testCheckpoints = [
   { label: "20 overs", balls: "120" },
   { label: "40 overs", balls: "240" },
@@ -156,6 +178,7 @@ function intervalLabel(interval: Interval | null | undefined) {
 export default function PredictPage() {
   const [format, setFormat] = useState<CricketFormat>("T20");
   const [form, setForm] = useState<FormState>(initialState);
+  const [offline, setOffline] = useState(false);
   const [readiness, setReadiness] = useState<RuntimeReadiness | null>(null);
   const [prediction, setPrediction] = useState<Prediction | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -170,7 +193,7 @@ export default function PredictPage() {
         const payload = (await response.json()) as RuntimeReadiness;
         if (active) setReadiness(payload);
       } catch {
-        if (active) setReadiness(null);
+        if (active) setOffline(true);
       }
     }
     void loadReadiness();
@@ -295,7 +318,21 @@ export default function PredictPage() {
   }
 
   const contextDate = selectedRuntime?.context_before ?? selectedRuntime?.context_as_of;
-  const canSubmit = !submitting && selectedRuntime?.ready !== false;
+  const canSubmit = !submitting && selectedRuntime?.ready === true;
+
+  function loadExample() {
+    setPrediction(null);
+    setError(null);
+    const team = format === "T20" ? "College Demo" : format === "ODI" ? "College Demo ODI" : "College Demo Test";
+    setForm({
+      ...initialState,
+      battingTeam: team + " XI",
+      bowlingTeam: team + " Bowling XI",
+      venue: "College Demo Ground",
+      matchDate: contextDate ?? "",
+      ...examples[format],
+    });
+  }
 
   return (
     <main className="dashboard-shell">
@@ -311,7 +348,7 @@ export default function PredictPage() {
           <a className="soft-pill" href="/runtime">Runtime</a>
           <span className={`status-pill ${selectedRuntime?.ready ? "online" : ""}`}>
             <span className="status-dot" />
-            {selectedRuntime ? (selectedRuntime.ready ? `${format} ready` : `${format} unavailable`) : "Checking runtime"}
+            {selectedRuntime ? (selectedRuntime.ready ? `${format} ready` : `${format} unavailable`) : offline ? "API offline" : "Checking runtime"}
           </span>
         </div>
       </header>
@@ -319,10 +356,10 @@ export default function PredictPage() {
       <section className="hero">
         <div className="hero-main">
           <p className="eyebrow">Format-aware serving</p>
-          <h1>Predict the innings total without flattening cricket formats.</h1>
+          <h1>Predict the innings total</h1>
           <p className="hero-description">
-            Choose the match format and enter the observed live state. The request is validated
-            again by the backend against the frozen format-specific contract before inference.
+            Choose a format, load a sample innings or enter your own match details, then select
+            “Predict innings total” below. Each sample uses fictional teams and the loaded model’s date.
           </p>
           <div className="format-row">
             {(["T20", "ODI", "TEST"] as const).map((option) => (
@@ -330,11 +367,15 @@ export default function PredictPage() {
                 className={`format-pill ${format === option ? "active" : ""}`}
                 key={option}
                 type="button"
+                disabled={submitting}
                 onClick={() => setFormat(option)}
               >
                 {option === "TEST" ? "Test" : option}
               </button>
             ))}
+            <button className="format-pill" type="button" disabled={!canSubmit} onClick={loadExample}>
+              Load sample innings
+            </button>
           </div>
         </div>
 
@@ -364,6 +405,13 @@ export default function PredictPage() {
         </aside>
       </section>
 
+      {offline || selectedRuntime?.ready === false ? (
+        <div className="note-banner" role="alert">
+          {offline ? "Cannot reach the prediction API." : selectedRuntime?.reason.replaceAll("_", " ")}
+          {" "}For a local demo, run <code>python -m scripts.local_demo</code> from the project root
+          and refresh this page once the models are ready. <a href="/runtime">Check runtime</a>
+        </div>
+      ) : null}
       <section className="workspace">
         <form className="panel" onSubmit={submit}>
           <div className="panel-heading">

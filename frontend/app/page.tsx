@@ -70,7 +70,8 @@ export default function DashboardPage() {
         </div>
         <div className="topbar-actions">
           <a className="soft-pill" href="/runtime">Runtime</a>
-          <a className="soft-pill" href="/predict">Predict</a>
+          <a className="soft-pill" href="/predict/manual">Try a prediction</a>
+          <a className="soft-pill" href="/predict">Live matches</a>
           <span className="status-pill online">
             <span className="status-dot" />
             Final holdout complete

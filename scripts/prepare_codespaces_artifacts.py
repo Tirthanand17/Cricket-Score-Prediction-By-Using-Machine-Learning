@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Materialize frozen release artifacts efficiently in Linux/Codespaces.
-
-The helper downloads the exact private release parts with authenticated GitHub CLI,
-verifies the durable manifests, reconstructs and extracts one format at a time, and
-removes transient part/ZIP bytes after successful extraction to reduce disk pressure.
-"""
+"""Prepare the public frozen models one format at a time, without a GitHub login."""
 
 from __future__ import annotations
 
@@ -15,26 +10,28 @@ import subprocess
 import zipfile
 from pathlib import Path
 
-from durable_artifact_parts import _load_manifest, verify_parts
+if __package__:
+    from .durable_artifact_parts import _load_manifest, sha256_file, verify_parts
+else:
+    from durable_artifact_parts import _load_manifest, sha256_file, verify_parts
+
+CONFIG = Path(__file__).resolve().parents[1] / "config"
 
 REPOSITORY = "Tirthanand17/Cricket-Score-Prediction-By-Using-Machine-Learning"
 RELEASE_TAG = "production-artifacts-2026-09-14-v1"
 FORMATS = {
     "t20": {
         "manifest": "t20.manifest.json",
-        "pattern": "t20-actions-artifact.zip.part-*",
         "model_glob": "manifest.json",
         "model_is_parent": True,
     },
     "odi": {
         "manifest": "odi.manifest.json",
-        "pattern": "odi-actions-artifact.zip.part-*",
         "model_glob": "odi-model.joblib",
         "context_glob": "odi-context.joblib",
     },
     "test": {
         "manifest": "test.manifest.json",
-        "pattern": "test-actions-artifact.zip.part-*",
         "model_glob": "test_model.joblib",
         "context_glob": "test_context.joblib",
     },
@@ -52,44 +49,53 @@ def first(root: Path, pattern: str) -> Path:
     return matches[0]
 
 
-def materialize_format(root: Path, name: str, config: dict[str, object]) -> dict[str, str]:
+def download_part(path: Path, size: int, digest: str) -> None:
+    """Resume an interrupted transfer and never reuse a damaged complete part."""
+    if path.is_file() and path.stat().st_size >= size:
+        if path.stat().st_size == size and sha256_file(path) == digest:
+            return
+        path.unlink()
+    url = f"https://github.com/{REPOSITORY}/releases/download/{RELEASE_TAG}/{path.name}"
+    print(f"Downloading {path.name} ...", flush=True)
+    run("curl", "-fLSs", "--retry", "5", "--connect-timeout", "30", "-C", "-", "-o", str(path), url)
+    if path.stat().st_size != size or sha256_file(path) != digest:
+        path.unlink()
+        raise ValueError(f"Invalid download for {path.name}. Run setup again.")
+
+
+def materialize_format(
+    root: Path, name: str, config: dict[str, object], *, force: bool = False
+) -> dict[str, str]:
     downloads = root / "downloads" / name
     extracted = root / "models" / name
     marker = extracted / ".codespaces_materialized.json"
-    if marker.is_file():
+    lock = json.loads((CONFIG / "durable_artifact_source_lock.json").read_text())
+    digest = lock["formats"][name.upper()]["artifact_digest"]
+    if marker.is_file() and not force:
         payload = json.loads(marker.read_text(encoding="utf-8"))
-        model_path = Path(payload["model_path"])
-        if model_path.exists():
+        model = Path(payload["model_path"])
+        if config.get("model_is_parent"):
+            model = model / "manifest.json"
+        if (
+            payload.get("artifact_digest") == digest
+            and model.is_file()
+            and (
+                not config.get("context_glob")
+                or Path(payload.get("frozen_context_path", "")).is_file()
+            )
+        ):
             return payload
 
-    shutil.rmtree(downloads, ignore_errors=True)
-    shutil.rmtree(extracted, ignore_errors=True)
     downloads.mkdir(parents=True, exist_ok=True)
-    extracted.mkdir(parents=True, exist_ok=True)
-
-    manifest_name = str(config["manifest"])
-    pattern = str(config["pattern"])
-    print(f"Downloading frozen {name.upper()} release assets...")
-    run(
-        "gh",
-        "release",
-        "download",
-        RELEASE_TAG,
-        "--repo",
-        REPOSITORY,
-        "--pattern",
-        manifest_name,
-        "--pattern",
-        pattern,
-        "--dir",
-        str(downloads),
-        "--clobber",
-    )
-
-    manifest_path = downloads / manifest_name
-    manifest = _load_manifest(manifest_path)
-    archive_name = str(manifest["source_filename"])
-    archive = root / "reconstructed" / archive_name
+    manifest = _load_manifest(CONFIG / "release" / str(config["manifest"]))
+    if "sha256:" + str(manifest["source_sha256"]) != digest:
+        raise ValueError(f"{name} release manifest does not match the source lock")
+    for record in manifest["parts"]:
+        part = downloads / record["filename"]
+        if force:
+            part.unlink(missing_ok=True)
+        download_part(part, record["size_bytes"], record["sha256"])
+    archive = root / "reconstructed" / f"{name}.zip"
     archive.parent.mkdir(parents=True, exist_ok=True)
     print(f"Verifying and reconstructing {name.upper()} artifact...")
     verify_parts(manifest=manifest, parts_dir=downloads, reconstructed_output=archive)
@@ -99,6 +105,8 @@ def materialize_format(root: Path, name: str, config: dict[str, object]) -> dict
         path.unlink()
 
     print(f"Extracting {name.upper()} artifact...")
+    if extracted.exists():
+        shutil.rmtree(extracted)
     with zipfile.ZipFile(archive) as zf:
         zf.extractall(extracted)
     archive.unlink()
@@ -109,6 +117,7 @@ def materialize_format(root: Path, name: str, config: dict[str, object]) -> dict
         "format": name.upper(),
         "model_path": str(model_path.resolve()),
         "release_tag": RELEASE_TAG,
+        "artifact_digest": digest,
     }
     context_glob = config.get("context_glob")
     if context_glob:
@@ -121,12 +130,14 @@ def materialize_format(root: Path, name: str, config: dict[str, object]) -> dict
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--runtime-root", type=Path, required=True)
+    parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
     root = args.runtime_root.resolve()
     root.mkdir(parents=True, exist_ok=True)
 
-    run("gh", "auth", "status", "--hostname", "github.com")
-    results = {name: materialize_format(root, name, cfg) for name, cfg in FORMATS.items()}
+    results = {
+        name: materialize_format(root, name, cfg, force=args.force) for name, cfg in FORMATS.items()
+    }
     output = root / "model_paths.json"
     output.write_text(json.dumps(results, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"model_paths={output}")

@@ -121,7 +121,8 @@ export default function CompetitionDashboardPage() {
           <a className="soft-pill" href="/accuracy">Accuracy evidence</a>
           <a className="soft-pill" href="/runtime">Runtime</a>
           <a className="soft-pill" href="/live-evaluation">Live evidence</a>
-          <a className="soft-pill" href="/predict">Predict</a>
+          <a className="soft-pill" href="/predict/manual">Try a prediction</a>
+          <a className="soft-pill" href="/predict">Live matches</a>
         </div>
       </header>
 

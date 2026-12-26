@@ -12,7 +12,7 @@ API_BASE = "http://127.0.0.1:8000"
 
 
 def get_json(path: str) -> dict[str, Any]:
-    with urllib.request.urlopen(f"{API_BASE}{path}", timeout=30) as response:
+    with urllib.request.urlopen(f"{API_BASE}{path}", timeout=300) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
@@ -23,7 +23,7 @@ def post_json(path: str, payload: dict[str, Any]) -> dict[str, Any]:
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=120) as response:
+    with urllib.request.urlopen(request, timeout=300) as response:
         return json.loads(response.read().decode("utf-8"))
 
 

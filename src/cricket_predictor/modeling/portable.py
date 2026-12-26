@@ -246,8 +246,10 @@ def _predict_extra_trees_streaming(
     for record in tree_records:
         estimator = joblib.load(_safe_component_path(root, record))
         prediction_sum += np.asarray(estimator.predict(x_tree), dtype=np.float64)
+        # Release each tree before loading the next. A full heap scan for every
+        # shard stalls inference even though the tree buffers are reference counted.
         del estimator
-        gc.collect()
+    gc.collect()
     return prediction_sum / float(len(tree_records))
 
 

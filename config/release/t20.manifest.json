@@ -1,0 +1,29 @@
+{
+  "logical_name": "t20-actions-artifact.zip",
+  "part_count": 3,
+  "part_size_limit_bytes": 1900000000,
+  "parts": [
+    {
+      "filename": "t20-actions-artifact.zip.part-0001",
+      "index": 1,
+      "sha256": "62a1b3d6a13b47bca080658b863f2e88687a61f5ea2ef27ca1a40df31b15f7f5",
+      "size_bytes": 1900000000
+    },
+    {
+      "filename": "t20-actions-artifact.zip.part-0002",
+      "index": 2,
+      "sha256": "83b45c590ad59a6fcc0a715b58640239353fb4056c968110cefcfd5ccbedefd9",
+      "size_bytes": 1900000000
+    },
+    {
+      "filename": "t20-actions-artifact.zip.part-0003",
+      "index": 3,
+      "sha256": "c15d6822613b14ae6b20a32bffea6d3c5f4475c04e14fc05603c074c1e7e42a6",
+      "size_bytes": 885654156
+    }
+  ],
+  "protocol": "durable-release-parts-v1",
+  "source_filename": "t20.zip",
+  "source_sha256": "f8a7d4fd13d144177ee81fd6160221b398eecf3f5d333bf5a9535a77cc86e1bb",
+  "source_size_bytes": 4685654156
+}

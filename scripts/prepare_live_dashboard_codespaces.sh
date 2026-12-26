@@ -17,8 +17,7 @@ require() {
   command -v "$1" >/dev/null 2>&1 || { echo "Missing required command: $1" >&2; exit 1; }
 }
 
-for cmd in python3 node npm gh; do require "$cmd"; done
-gh auth status --hostname github.com >/dev/null
+for cmd in python3 node npm curl; do require "$cmd"; done
 mkdir -p "$RUNTIME_ROOT" "$RAW_ROOT" "$PROCESSED_ROOT" "$CONTEXT_ROOT"
 
 if [[ ! -f "$MODEL_PATHS" ]]; then
@@ -41,7 +40,7 @@ fi
 "$PY" -m pip install -e "$REPO_ROOT[api,dev]"
 (
   cd "$REPO_ROOT/frontend"
-  npm install --no-audit --no-fund
+  npm ci --no-audit --no-fund
 )
 
 "$PY" "$REPO_ROOT/scripts/prepare_codespaces_artifacts.py" --runtime-root "$RUNTIME_ROOT"
